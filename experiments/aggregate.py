@@ -3,9 +3,9 @@
 Reads runs/<rq>/<cond>_s<seed>/training_metrics.csv for every cell, aligns
 probe Elo by generation, and writes:
 
-- paper/figures/<rq>_elo.pdf/.png     Elo learning curves, mean +/- 95% CI
-- paper/figures/<rq>_complexity.pdf   champion/population size (RQ1 bloat)
-- paper/figures/<rq>_summary.csv      per-generation stats used in the plots
+- paper/figures/<rq>_elo.pdf/.png        Elo learning curves, mean +/- 95% CI
+- paper/figures/<rq>_complexity.pdf/.png champion/population size and parameters
+- paper/figures/<rq>_summary.csv         per-generation stats used in the plots
 
 Usage:
   python experiments/aggregate.py --rq rq1_topo
@@ -27,7 +27,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from experiments.run_experiment import CONDITIONS
+from experiments.run_experiment import (CONDITIONS, DEFAULT_RUN_ROOT,
+                                         load_protocol_manifest,
+                                         validate_cell_manifest,
+                                         validate_run_complete)
 
 FIG_DIR = os.path.join("paper", "figures")
 
@@ -42,39 +45,83 @@ def moving_average(xs, w):
     return out
 
 
-def ci95(vals):
+def student_t_ci95(vals: list[float]) -> float:
+    """Compute 95% confidence interval using Student's t-distribution."""
     n = len(vals)
     if n < 2:
         return 0.0
     m = sum(vals) / n
     var = sum((v - m) ** 2 for v in vals) / (n - 1)
-    return 1.96 * math.sqrt(var / n)
+    se = math.sqrt(var / n)
+    t_table = {
+        1: 12.706,
+        2: 4.303,
+        3: 3.182,
+        4: 2.776,
+        5: 2.571,
+        6: 2.447,
+        7: 2.365,
+        8: 2.306,
+        9: 2.262,
+    }
+    df = n - 1
+    t_crit = t_table.get(df, 1.96 + (2.262 - 1.96) * 9.0 / max(df, 9))
+    return t_crit * se
 
 
-def load_cells(rq):
+def load_cells(run_dir: str, rq: str, protocol_manifest: dict | None = None):
     """-> {condition: {gen: [elo_per_seed]}, ...} plus complexity series."""
     elos = defaultdict(lambda: defaultdict(list))
     nodes = defaultdict(lambda: defaultdict(list))
     conns = defaultdict(lambda: defaultdict(list))
-    run_dir = os.path.join("runs", rq)
+    params = defaultdict(lambda: defaultdict(list))
+
+    expected_cells = {}
+    if protocol_manifest:
+        expected_cells = {
+            c["directory"]: c for c in protocol_manifest.get("cells", [])
+        }
+
     for cond in CONDITIONS[rq]:
         if not os.path.isdir(run_dir):
             continue
         for cell in sorted(os.listdir(run_dir)):
             if not cell.startswith(f"{cond}_s"):
                 continue
-            path = os.path.join(run_dir, cell, "training_metrics.csv")
+            cell_dir = os.path.join(run_dir, cell)
+            if not os.path.isdir(cell_dir):
+                continue
+
+            if expected_cells:
+                if cell not in expected_cells:
+                    continue
+                try:
+                    cell_manifest = validate_cell_manifest(
+                        cell_dir, expected_cells[cell])
+                    validate_run_complete(cell_dir, cell_manifest)
+                except ValueError as err:
+                    print(f"Warning: skipping invalid cell {cell}: {err}")
+                    continue
+
+            path = os.path.join(cell_dir, "training_metrics.csv")
             if not os.path.exists(path):
                 continue
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
+                seen_generations = set()
                 for row in csv.DictReader(f):
                     gen = int(row["gen"])
+                    if gen in seen_generations:
+                        raise ValueError(f"Duplicate generation {gen} in {path}")
+                    seen_generations.add(gen)
                     if row.get("elo"):
                         elos[cond][gen].append(float(row["elo"]))
                     if row.get("nodes"):
                         nodes[cond][gen].append(float(row["nodes"]))
+                    if row.get("conns"):
                         conns[cond][gen].append(float(row["conns"]))
-    return elos, nodes, conns
+                    if row.get("parameters"):
+                        params[cond][gen].append(float(row["parameters"]))
+    return elos, nodes, conns, params
 
 
 def plot_series(ax, series_by_cond, smooth, ylabel, title):
@@ -84,7 +131,7 @@ def plot_series(ax, series_by_cond, smooth, ylabel, title):
             continue
         means = [sum(by_gen[g]) / len(by_gen[g]) for g in gens]
         means = moving_average(means, smooth)
-        cis = [ci95(by_gen[g]) for g in gens]
+        cis = [student_t_ci95(by_gen[g]) for g in gens]
         line, = ax.plot(gens, means, label=f"{cond} (n={max(len(by_gen[g]) for g in gens)})")
         ax.fill_between(gens, [m - c for m, c in zip(means, cis)],
                         [m + c for m, c in zip(means, cis)],
@@ -112,26 +159,44 @@ def write_summary(rq, elos):
                 row.append(f"{sum(v) / len(v):.1f}" if v else "")
             for c in conds:
                 v = elos[c].get(g, [])
-                row.append(f"{ci95(v):.1f}" if v else "")
+                row.append(f"{student_t_ci95(v):.1f}" if v else "")
             for c in conds:
                 row.append(len(elos[c].get(g, [])))
             w.writerow(row)
     print(f"Wrote {out}")
 
 
-def main():
-    p = argparse.ArgumentParser()
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--rq", choices=sorted(CONDITIONS), required=True)
     p.add_argument("--smooth", type=int, default=3,
                    help="moving-average window (in probe points)")
-    args = p.parse_args()
+    p.add_argument("--run-root", default=DEFAULT_RUN_ROOT,
+                   help="root directory of experiment runs")
+    p.add_argument("--allow-unmanifested", action="store_true",
+                   help="aggregate runs without requiring protocol manifest")
+    args = p.parse_args(argv)
 
-    elos, nodes, conns = load_cells(args.rq)
+    run_dir = os.path.join(args.run_root, args.rq)
+    run_root = args.run_root
+    if not os.path.isdir(run_dir) and os.path.isdir(os.path.join("runs", args.rq)):
+        run_dir = os.path.join("runs", args.rq)
+        run_root = "runs"
+
+    protocol_manifest = None
+    manifest_file = os.path.join(run_dir, "protocol_manifest.json")
+    if os.path.exists(manifest_file):
+        protocol_manifest = load_protocol_manifest(run_root, args.rq)
+    elif not args.allow_unmanifested:
+        sys.exit(f"No protocol manifest found at {manifest_file}. "
+                 "Use --allow-unmanifested only for historical diagnostics.")
+
+    elos, nodes, conns, params = load_cells(run_dir, args.rq, protocol_manifest)
     if not elos:
-        sys.exit(f"No data under runs/{args.rq}/ yet.")
+        sys.exit(f"No data under {run_dir}/ yet.")
 
     os.makedirs(FIG_DIR, exist_ok=True)
-    titles = {"rq1_topo": "RQ1 TOPO: evolving vs fixed topology (equal compute)",
+    titles = {"rq1_topo": "RQ1 TOPO: shared game, depth, and parameter-ceiling budgets",
               "rq2_amp": "RQ2 AMP: search depth during evolution"}
 
     fig, ax = plt.subplots(figsize=(7, 4.5))
@@ -145,16 +210,18 @@ def main():
         print(f"Wrote {out}")
     plt.close(fig)
 
-    if nodes:
-        fig, (a1, a2) = plt.subplots(2, 1, figsize=(7, 7), sharex=True)
-        plot_series(a1, nodes, args.smooth, "Champion nodes",
+    if nodes or params:
+        fig, axes = plt.subplots(3, 1, figsize=(7, 10), sharex=True)
+        plot_series(axes[0], nodes, args.smooth, "Champion nodes",
                     "Network complexity (RQ1 bloat check)")
-        plot_series(a2, conns, args.smooth, "Champion connections", "")
-        a2.set_xlabel("Generation")
+        plot_series(axes[1], conns, args.smooth, "Champion connections", "")
+        plot_series(axes[2], params, args.smooth, "Champion parameters", "")
+        axes[2].set_xlabel("Generation")
         fig.tight_layout()
-        out = os.path.join(FIG_DIR, f"{args.rq}_complexity.pdf")
-        fig.savefig(out, dpi=200)
-        print(f"Wrote {out}")
+        for ext in ("pdf", "png"):
+            out = os.path.join(FIG_DIR, f"{args.rq}_complexity.{ext}")
+            fig.savefig(out, dpi=200)
+            print(f"Wrote {out}")
         plt.close(fig)
 
     write_summary(args.rq, elos)

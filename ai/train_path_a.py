@@ -5,14 +5,13 @@ Design (see README / paper plan):
 - ONE population. Each genome is a value network; the playing agent is
   alpha-beta search (fixed depth during training) using that network at the
   leaves.
-- Fitness defaults to strict W/D/L from color-balanced games against peers
-  and the hall of fame. Material-shaped draws are available only as an
-  explicit ablation.
+- Training fitness uses color-balanced games against peers and the hall of
+  fame. The publication protocol uses bounded material shaping only for draws;
+  strict W/D/L remains the sole evaluation outcome.
 - Hall of fame is Elo-gated: the generation's best genome enters only by
   scoring >= 55% in a strict color-balanced gate match against HOF members.
-- Strength is MEASURED (never trained on) against a fixed ladder of
-  material-only alpha-beta players, reported as a performance Elo anchored at
-  random = 0. The ladder is calibrated once and cached.
+- Strength is measured against fixed benchmark agents using strict outcomes.
+  Per-opponent W/D/L is primary and regularized performance Elo is secondary.
 
 Everything is seeded and logged to CSV for reproducibility.
 """
@@ -37,11 +36,14 @@ from statistics import mean
 
 import neat
 
-from ai.arena import append_raw_records, pair_opening_tasks, run_tasks, score_for_a
-from ai.elo import expected, fit_elo
-from ai.ladder import LADDER, load_neat_config, neat_spec
-from ai.openings import (OPENING_SUITE_VERSION, get_training_openings,
-                         get_validation_openings)
+from ai.arena import (EVALUATION_PROTOCOL_VERSION, append_raw_records,
+                      pair_opening_tasks, run_tasks, score_for_a)
+from ai.elo import (DEFAULT_PRIOR_GAMES, RATING_MODEL_VERSION, expected,
+                    fit_elo)
+from ai.ladder import (BENCHMARK_EVAL_VERSION, LADDER, load_neat_config,
+                       neat_spec)
+from ai.openings import (OPENING_SUITE_VERSION, get_calibration_openings,
+                         get_training_openings, get_validation_openings)
 from ai.persist import atomic_json_dump, atomic_pickle_dump, atomic_pickle_dump_gzip
 
 HOF_MAX = 12
@@ -49,25 +51,31 @@ GATE_GAMES = 12
 GATE_THRESHOLD = 0.55
 PROBE_RUNGS = ["random", "material-d1", "material-d2", "material-d4"]
 CHECKPOINT_SCHEMA = 2
-RESEARCH_PROTOCOL_VERSION = "corrected-pilot-v1"
-LADDER_CALIBRATION_VERSION = "validation-paired-strict-v2"
+RESEARCH_PROTOCOL_VERSION = "corrected-pilot-v2"
+LADDER_CALIBRATION_VERSION = "calibration-paired-strict-v3"
 LADDER_CACHE_PATH = os.path.join(
-    "runs", "evaluation", "ladder_calibration_paired_strict_v2.json")
+    "runs", "evaluation", "ladder_calibration_paired_strict_v3.json")
 
 
 # ---------------------------------------------------------------------------
 # Ladder calibration (once, cached): fixed Elo for the reference opponents.
 # ---------------------------------------------------------------------------
 
-def ladder_calibration_manifest(seed: int = 7, games_per_pair: int = 32,
+def ladder_calibration_manifest(seed: int = 7, games_per_pair: int = 64,
                                 max_plies: int = 150) -> dict:
-    if games_per_pair <= 0 or games_per_pair > 32 or games_per_pair % 2:
-        raise ValueError("games_per_pair must be an even number from 2 to 32")
-    openings = get_validation_openings(games_per_pair // 2)
+    """Return a dict describing the calibration protocol for manifest tracking.
+
+    games_per_pair may be 2–64 (must be even). The validation suite has
+    32 calibration openings; games=32 uses 16 once per color and games=64
+    uses all 32 once per color.
+    """
+    if games_per_pair <= 0 or games_per_pair > 64 or games_per_pair % 2:
+        raise ValueError("games_per_pair must be an even number from 2 to 64")
+    openings = get_calibration_openings(games_per_pair // 2)
     rungs = [(name, spec) for name, spec in LADDER if name in PROBE_RUNGS]
     return {
         "version": LADDER_CALIBRATION_VERSION,
-        "game_protocol": "paired-strict-v1",
+        "game_protocol": EVALUATION_PROTOCOL_VERSION,
         "seed": seed,
         "games_per_pair": games_per_pair,
         "max_plies": max_plies,
@@ -75,11 +83,15 @@ def ladder_calibration_manifest(seed: int = 7, games_per_pair: int = 32,
         "opening_suite": OPENING_SUITE_VERSION,
         "opening_ids": [opening.id for opening in openings],
         "rungs": [{"name": name, "spec": list(spec)} for name, spec in rungs],
+        "benchmark_eval": BENCHMARK_EVAL_VERSION,
+        "search_source_sha256": _file_sha256(Path(__file__).with_name("search.py")),
+        "rating_model": RATING_MODEL_VERSION,
+        "rating_prior_games": DEFAULT_PRIOR_GAMES,
     }
 
 
 def calibrate_ladder(executor, cache_path: str, seed: int = 7,
-                     games_per_pair: int = 32, max_plies: int = 150) -> dict:
+                     games_per_pair: int = 64, max_plies: int = 150) -> dict:
     expected_manifest = ladder_calibration_manifest(
         seed=seed, games_per_pair=games_per_pair, max_plies=max_plies)
     if os.path.exists(cache_path):
@@ -90,7 +102,7 @@ def calibrate_ladder(executor, cache_path: str, seed: int = 7,
         return cached["ratings"]
     print("Calibrating reference ladder (one-off)...")
     rungs = [(n, s) for n, s in LADDER if n in PROBE_RUNGS]
-    openings = get_validation_openings(games_per_pair // 2)
+    openings = get_calibration_openings(games_per_pair // 2)
     tasks = []
     for i, (na, sa) in enumerate(rungs):
         for j, (nb, sb) in enumerate(rungs):
@@ -99,6 +111,10 @@ def calibrate_ladder(executor, cache_path: str, seed: int = 7,
                     sa, sb, openings, base_seed=seed + 97 * i + j,
                     max_plies=max_plies,
                     meta={"pair": (na, nb), "purpose": "ladder_calibration"})
+    expected_games = len(rungs) * (len(rungs) - 1) // 2 * games_per_pair
+    if len(tasks) != expected_games:
+        raise RuntimeError(
+            f"Calibration scheduled {len(tasks)} games; expected {expected_games}")
     records = run_tasks(tasks, executor)
     games = []
     for rec in records:
@@ -113,10 +129,19 @@ def calibrate_ladder(executor, cache_path: str, seed: int = 7,
 
 
 def require_monotonic_ladder(ratings: dict, min_gap: float = 0.0) -> None:
+    """Assert that probe-rung Elo increases monotonically with search depth.
+
+    This is only an engineering ordering check. Statistical evidence comes
+    from paired-opening score intervals, not a post-hoc Elo-gap threshold.
+    """
     ordered = [ratings[name] for name in ("material-d1", "material-d2",
                                           "material-d4")]
     gaps = [b - a for a, b in zip(ordered, ordered[1:])]
-    if any(gap < min_gap for gap in gaps):
+    if min_gap < 0:
+        raise ValueError("min_gap must be non-negative")
+    failed = any(gap <= 0.0 if min_gap == 0.0 else gap < min_gap
+                 for gap in gaps)
+    if failed:
         raise ValueError(
             f"Ladder stability gate failed: gaps={gaps}, required>={min_gap}")
 
@@ -198,10 +223,14 @@ def _flush_and_fsync(file_obj) -> None:
 
 
 def genome_complexity(genome) -> dict[str, int]:
-    connections = sum(1 for gene in genome.connections.values() if gene.enabled)
+    active_connections = sum(1 for gene in genome.connections.values()
+                             if gene.enabled)
+    connection_genes = len(genome.connections)
     nodes = len(genome.nodes)
-    return {"nodes": nodes, "connections": connections,
-            "parameters": nodes + connections}
+    return {"nodes": nodes, "connections": active_connections,
+            "connection_genes": connection_genes,
+            "active_parameters": nodes + active_connections,
+            "parameters": nodes + connection_genes}
 
 
 def aggregate_fitness(records, genome_ids, mode: str = "strict"):
@@ -257,6 +286,19 @@ def _hof_entry(genome, generation: int, gate_score, fitness_mode: str,
     }
 
 
+def _initial_hof_anchor(config_path: str, seed: int, fitness_mode: str) -> dict:
+    """Create a deterministic training-only anchor without consuming run RNG."""
+    saved_random_state = random.getstate()
+    try:
+        random.seed(seed ^ 0x51A7C0DE)
+        anchor_config = load_neat_config(config_path, fresh=True)
+        genome = anchor_config.genome_type(-1)
+        genome.configure_new(anchor_config.genome_config)
+    finally:
+        random.setstate(saved_random_state)
+    return _hof_entry(genome, -1, "fixed_training_anchor", fitness_mode)
+
+
 def _connection_signature(entry: dict) -> frozenset:
     return frozenset(key for key, gene in entry["genome"].connections.items()
                      if gene.enabled)
@@ -280,14 +322,17 @@ def _prune_redundant_hof_entry(hall_of_fame: list[dict]) -> None:
     hall_of_fame.pop(min(candidates, key=lambda index: (min_distance(index), index)))
 
 
-def _compute_totals(records) -> tuple[int, int]:
-    nodes = evaluations = 0
+def _compute_totals(records) -> tuple[int, int, int]:
+    nodes = evaluations = parameter_operations = 0
     for record in records:
-        for side in ("compute_p1", "compute_p2"):
-            compute = record.get(side, {})
+        for suffix in ("p1", "p2"):
+            compute = record.get(f"compute_{suffix}", {})
+            agent = record.get(f"agent_{suffix}", {})
             nodes += compute.get("search_nodes", 0)
             evaluations += compute.get("network_evaluations", 0)
-    return nodes, evaluations
+            parameter_operations += (compute.get("network_evaluations", 0) *
+                                     agent.get("active_parameters", 0))
+    return nodes, evaluations, parameter_operations
 
 
 def _take_counter(owner, attribute):
@@ -434,7 +479,8 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
                   parameter_budget: int | None = None,
                   rank_reliability_threshold: float | None = None,
                   ladder_min_gap: float | None = None,
-                  publish_web_genome: bool = False):
+                  publish_web_genome: bool = False,
+                  enable_probes: bool = True):
     if generations <= 0 or peer_rounds <= 0 or probe_every <= 0:
         raise ValueError("generations, peer_rounds, and probe_every must be positive")
     if probe_games <= 0 or probe_games > 32 or probe_games % 2:
@@ -456,6 +502,7 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
         config.pop_size = pop_size
     manifest = build_run_manifest(
         config_path, seed=seed, depth=depth, pop_size=config.pop_size,
+        target_generations=generations,
         peer_rounds=peer_rounds, probe_every=probe_every,
         probe_games=probe_games, max_plies=max_plies,
         fitness_mode=fitness_mode, fitness_openings=fitness_openings,
@@ -463,7 +510,8 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
         parameter_budget=parameter_budget,
         rank_reliability_threshold=rank_reliability_threshold,
         ladder_min_gap=ladder_min_gap, gate_games=GATE_GAMES,
-        gate_threshold=GATE_THRESHOLD,
+        gate_threshold=GATE_THRESHOLD, enable_probes=enable_probes,
+        initial_hof_anchors=1,
     )
     manifest_path = os.path.join(out_dir, "run_manifest.json")
 
@@ -499,19 +547,24 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
     n_gens_to_run = (generations - cur_gen) if resume else generations
 
     executor = ProcessPoolExecutor(max_workers=workers)
-    try:
-        ladder_elo = calibrate_ladder(executor, LADDER_CACHE_PATH,
-                                      max_plies=max_plies)
-        if ladder_min_gap is not None:
-            require_monotonic_ladder(ladder_elo, ladder_min_gap)
-    except BaseException:
-        executor.shutdown()
-        raise
+    ladder_elo = {}
+    if enable_probes or ladder_min_gap is not None:
+        try:
+            ladder_elo = calibrate_ladder(executor, LADDER_CACHE_PATH,
+                                          max_plies=max_plies)
+            if ladder_min_gap is not None:
+                require_monotonic_ladder(ladder_elo, ladder_min_gap)
+        except BaseException:
+            executor.shutdown()
+            raise
     if not resume:
         atomic_json_dump(manifest, manifest_path)
 
     hof_path = os.path.join(out_dir, "hof.pkl")
-    hall_of_fame: list = restored["hall_of_fame"] if restored else []
+    hall_of_fame: list = (restored["hall_of_fame"] if restored else
+                          [_initial_hof_anchor(config_path, seed, fitness_mode)])
+    if not restored:
+        atomic_pickle_dump(hall_of_fame, hof_path)
     if restored:
         print(f"Loaded hall of fame with {len(hall_of_fame)} members.")
 
@@ -523,11 +576,15 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
         writer.writerow(["gen", "best_fitness", "candidate_fitness",
                          "mean_fitness", "species", "games",
                          "candidate_games", "avg_plies", "draw_rate",
-                         "fitness_mode", "eligible", "rank_reliability",
+                         "fitness_mode", "eligible", "over_budget",
+                         "rank_reliability",
                          "rank_gate_pass", "gate", "hof_size", "nodes",
-                         "conns", "parameters", "mean_nodes", "mean_conns",
+                         "conns", "connection_genes", "active_parameters",
+                         "parameters", "mean_nodes", "mean_conns",
+                         "mean_connection_genes", "mean_active_parameters",
                          "mean_parameters", "fitness_search_nodes",
-                         "fitness_network_evaluations", "elapsed_s", "elo"] +
+                         "fitness_network_evaluations",
+                         "fitness_parameter_operations", "elapsed_s", "elo"] +
                         [f"wr_{r}" for r in PROBE_RUNGS])
         _flush_and_fsync(csv_file)
     rung_specs = dict(LADDER)
@@ -671,7 +728,7 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
         # ---- periodic strength probe vs fixed ladder ----------------------------
         elo_str = ""
         winrates = ["" for _ in PROBE_RUNGS]
-        if gen % probe_every == 0:
+        if enable_probes and gen % probe_every == 0:
             results = []
             val_openings = get_validation_openings(max(1, probe_games // 2))
             all_probe_records = []
@@ -705,9 +762,13 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
         mean_nodes = mean(item["nodes"] for item in complexities.values())
         mean_connections = mean(item["connections"]
                                 for item in complexities.values())
+        mean_connection_genes = mean(item["connection_genes"]
+                                     for item in complexities.values())
+        mean_active_parameters = mean(item["active_parameters"]
+                                      for item in complexities.values())
         mean_parameters = mean(item["parameters"]
                                for item in complexities.values())
-        search_nodes, network_evaluations = _compute_totals(
+        search_nodes, network_evaluations, parameter_operations = _compute_totals(
             records + candidate_records)
         rank_gate_pass = ""
         if reliability is not None and rank_reliability_threshold is not None:
@@ -718,20 +779,26 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
                          len(candidate_records),
                          f"{plies / max(n_games, 1):.1f}",
                          f"{draws / max(n_games, 1):.3f}",
-                         fitness_mode, len(eligible),
+                         fitness_mode, len(eligible), len(gids) - len(eligible),
                          "" if reliability is None else f"{reliability:.3f}",
                          rank_gate_pass, gate_score, len(hall_of_fame),
                          candidate_complexity["nodes"],
                          candidate_complexity["connections"],
+                         candidate_complexity["connection_genes"],
+                         candidate_complexity["active_parameters"],
                          candidate_complexity["parameters"],
                          f"{mean_nodes:.2f}", f"{mean_connections:.2f}",
+                         f"{mean_connection_genes:.2f}",
+                         f"{mean_active_parameters:.2f}",
                          f"{mean_parameters:.2f}", search_nodes,
-                         network_evaluations, f"{elapsed:.1f}", elo_str] +
-                        winrates)
+                         network_evaluations, parameter_operations,
+                         f"{elapsed:.1f}", elo_str] +
+                         winrates)
         _flush_and_fsync(csv_file)
         print(f"  gen {gen}: best={best_fit:.3f} games={n_games} "
               f"draws={draws / max(n_games, 1):.2f} hof={len(hall_of_fame)} "
-              f"gate={gate_score} ({elapsed:.0f}s)")
+              f"gate={gate_score} over_budget={len(gids) - len(eligible)} "
+              f"({elapsed:.0f}s)")
         if reliability is not None and rank_reliability_threshold is not None \
                 and reliability < rank_reliability_threshold:
             print(f"  [gate warning] rank reliability {reliability:.3f} < "
@@ -747,5 +814,15 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
 
     winner = state["best_ever"] or winner
     atomic_pickle_dump(winner, os.path.join(out_dir, "best_value_genome.pkl"))
+    completion = {
+        "schema": 1,
+        "research_protocol": RESEARCH_PROTOCOL_VERSION,
+        "completed_generations": pop.generation,
+        "target_generations": generations,
+        "winner_sha256": _genome_sha256(winner),
+        "manifest_sha256": hashlib.sha256(
+            json.dumps(manifest, sort_keys=True).encode()).hexdigest(),
+    }
+    atomic_json_dump(completion, os.path.join(out_dir, "run_complete.json"))
     print(f"\nTraining complete. Best genome saved to {out_dir}/best_value_genome.pkl")
     return winner

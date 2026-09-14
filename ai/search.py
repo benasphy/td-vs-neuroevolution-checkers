@@ -24,7 +24,7 @@ from __future__ import annotations
 import random
 import time
 
-from checkers.bitboard import Position, _popcount
+from checkers.bitboard import Position, _popcount, sq_to_rc
 from checkers.game import MAX_HMC_PLIES
 
 MATE = 100_000.0
@@ -194,7 +194,7 @@ class Searcher:
 
 
 # ---------------------------------------------------------------------------
-# Reference evaluation (material only) - used by the baseline ladder.
+# Reference evaluations used by fixed benchmark agents.
 # ---------------------------------------------------------------------------
 
 def material_eval(pos: Position) -> float:
@@ -204,3 +204,32 @@ def material_eval(pos: Position) -> float:
     m2, k2 = _popcount(pos.m2), _popcount(pos.k2)
     diff = 100.0 * (m1 - m2) + 140.0 * (k1 - k2)
     return diff if pos.turn == 1 else -diff
+
+
+def benchmark_eval(pos: Position) -> float:
+    """Reference-ladder evaluation: material + standard small positional
+    terms (advancement, back-rank guard, center occupation).
+
+    NOTE: pure ``material_eval`` exhibits minimax / game-tree pathology in
+    checkers when searched without positional knowledge (shallower search
+    beats deeper search because deeper search pushes trades over the horizon).
+    The positional terms give search a consistent gradient and restore the
+    expected d1 < d2 < d4 ordering.
+    """
+    score = 100.0 * (_popcount(pos.m1) - _popcount(pos.m2)) \
+        + 140.0 * (_popcount(pos.k1) - _popcount(pos.k2))
+    # P1 crowns on row 0 (advances "up", home=7), P2 on row 7 (advances "down", home=0).
+    for bits, sign, home in ((pos.m1, +1.0, 7), (pos.m2, -1.0, 0)):
+        b = bits
+        while b:
+            lsb = b & -b
+            sq = lsb.bit_length() - 1
+            b ^= lsb
+            r, c = sq_to_rc(sq)
+            adv = (7 - r) if home == 7 else r
+            score += sign * 4.0 * adv
+            if r == home:
+                score += sign * 6.0          # back-rank guard
+            if 2 <= r <= 5 and 2 <= c <= 5:
+                score += sign * 3.0          # center occupation
+    return score if pos.turn == 1 else -score

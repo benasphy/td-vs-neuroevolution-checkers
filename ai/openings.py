@@ -1,9 +1,10 @@
 """Versioned, disjoint opening suites for training, validation, and testing.
 
 Provides deterministic, reproducible opening positions for paired matches:
-- Training Openings (32 four-ply positions): used only for fitness and HOF games.
-- Validation Openings (16 two-ply positions): used for progress probes.
-- Test Openings (32 two-ply positions): strictly held out for final evaluation.
+- Training openings (32 four-ply positions): fitness and HOF games.
+- Calibration openings (32 disjoint four-ply positions): reference ladder only.
+- Validation openings (16 two-ply positions): progress and champion selection.
+- Test openings (32 two-ply positions): strictly held out for final evaluation.
 
 All positions are generated deterministically from legal 2-ply and 4-ply sequences,
 ensuring symmetry and zero data leakage.
@@ -15,7 +16,7 @@ from dataclasses import dataclass
 
 from checkers.bitboard import Position, Move
 
-OPENING_SUITE_VERSION = "american-checkers-split-v2"
+OPENING_SUITE_VERSION = "american-checkers-split-v3"
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,8 @@ def _generate_all_2ply_openings() -> list[tuple[str, tuple[Move, ...], Position]
     return openings
 
 
-def _generate_training_openings(count: int = 32) -> list[Opening]:
+def _generate_4ply_openings(count: int = 32) -> tuple[list[Opening], list[Opening]]:
+    """Return interleaved, disjoint training and ladder-calibration suites."""
     candidates = []
     seen = set()
     for prefix, history, pos in _generate_all_2ply_openings():
@@ -63,13 +65,23 @@ def _generate_training_openings(count: int = 32) -> list[Opening]:
                 seen.add(key)
                 name = f"{prefix}/{m3.fr}-{m3.to}/{m4.fr}-{m4.to}"
                 candidates.append((name, history + (m3, m4), p4))
-    indices = [i * len(candidates) // count for i in range(count)]
-    return [Opening(f"train_{n:02d}", candidates[i][0], candidates[i][2],
-                    candidates[i][1])
-            for n, i in enumerate(indices)]
+    if len(candidates) < 2 * count:
+        raise RuntimeError("Not enough distinct four-ply openings")
+    train_indices = [2 * i * len(candidates) // (2 * count)
+                     for i in range(count)]
+    calibration_indices = [(2 * i + 1) * len(candidates) // (2 * count)
+                           for i in range(count)]
+
+    def build(prefix: str, indices: list[int]) -> list[Opening]:
+        return [Opening(f"{prefix}_{n:02d}", candidates[i][0],
+                        candidates[i][2], candidates[i][1])
+                for n, i in enumerate(indices)]
+
+    return build("train", train_indices), build("cal", calibration_indices)
 
 
-def _build_suites() -> tuple[list[Opening], list[Opening], list[Opening]]:
+def _build_suites() -> tuple[list[Opening], list[Opening], list[Opening],
+                             list[Opening]]:
     all_2ply = _generate_all_2ply_openings()
     # 49 total 2-ply positions.
     # We assign:
@@ -91,34 +103,43 @@ def _build_suites() -> tuple[list[Opening], list[Opening], list[Opening]]:
         oid = f"test_{len(test_list):02d}"
         test_list.append(Opening(id=oid, name=name, position=pos, move_history=history))
 
-    return _generate_training_openings(), val_list, test_list
+    training, calibration = _generate_4ply_openings()
+    return training, calibration, val_list, test_list
 
 
-_TRAIN_OPENINGS, _VAL_OPENINGS, _TEST_OPENINGS = _build_suites()
+_TRAIN_OPENINGS, _CALIBRATION_OPENINGS, _VAL_OPENINGS, _TEST_OPENINGS = _build_suites()
 _ALL_OPENINGS = {
-    op.id: op for op in _TRAIN_OPENINGS + _VAL_OPENINGS + _TEST_OPENINGS
+    op.id: op for op in (_TRAIN_OPENINGS + _CALIBRATION_OPENINGS +
+                         _VAL_OPENINGS + _TEST_OPENINGS)
 }
+
+
+def _take(suite: list[Opening], count: int | None, name: str) -> list[Opening]:
+    if count is None:
+        return list(suite)
+    if count < 0 or count > len(suite):
+        raise ValueError(f"Requested {count} {name} openings; suite has {len(suite)}")
+    return list(suite[:count])
 
 
 def get_training_openings(count: int | None = None) -> list[Opening]:
     """Return frozen fitness openings (up to 32 positions)."""
-    if count is None:
-        return list(_TRAIN_OPENINGS)
-    return list(_TRAIN_OPENINGS[:count])
+    return _take(_TRAIN_OPENINGS, count, "training")
+
+
+def get_calibration_openings(count: int | None = None) -> list[Opening]:
+    """Return frozen reference-ladder openings (up to 32 positions)."""
+    return _take(_CALIBRATION_OPENINGS, count, "calibration")
 
 
 def get_validation_openings(count: int | None = None) -> list[Opening]:
     """Return frozen validation openings (up to 16 positions)."""
-    if count is None:
-        return list(_VAL_OPENINGS)
-    return list(_VAL_OPENINGS[:count])
+    return _take(_VAL_OPENINGS, count, "validation")
 
 
 def get_test_openings(count: int | None = None) -> list[Opening]:
     """Return frozen held-out test openings (up to 32 positions)."""
-    if count is None:
-        return list(_TEST_OPENINGS)
-    return list(_TEST_OPENINGS[:count])
+    return _take(_TEST_OPENINGS, count, "test")
 
 
 def get_opening_by_id(opening_id: str) -> Opening | None:

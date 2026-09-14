@@ -17,17 +17,18 @@ from __future__ import annotations
 
 import hashlib
 import math
+import pickle
 import random
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 from checkers.game import CheckersGame
-from ai.ladder import make_agent
+from ai.ladder import BENCHMARK_EVAL_VERSION, make_agent
 
 DEFAULT_MAX_PLIES = 150
 ADJUDICATE_MATERIAL = 300  # centipawns (3 men)
-EVALUATION_PROTOCOL_VERSION = "paired-strict-v1"
+EVALUATION_PROTOCOL_VERSION = "paired-strict-v2"
 
 
 @dataclass(frozen=True)
@@ -49,12 +50,23 @@ def _config_descriptor(config_path: str) -> dict:
     return {"name": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
+@lru_cache(maxsize=1024)
 def _agent_descriptor(spec: tuple) -> dict:
     if spec[0] == "neat":
+        genome = pickle.loads(spec[1])
+        active_connections = sum(gene.enabled for gene in genome.connections.values())
+        nodes = len(genome.nodes)
         return {"kind": "neat", "genome_sha256": hashlib.sha256(spec[1]).hexdigest(),
-                "config": _config_descriptor(spec[2]), "depth": spec[3]}
+                "config": _config_descriptor(spec[2]), "depth": spec[3],
+                "nodes": nodes, "active_connections": active_connections,
+                "connection_genes": len(genome.connections),
+                "active_parameters": nodes + active_connections,
+                "mutable_parameters": nodes + len(genome.connections)}
     if spec[0] == "material":
-        return {"kind": "material", "depth": spec[1], "version": "material-100-140-v1"}
+        search_path = Path(__file__).with_name("search.py")
+        return {"kind": "benchmark", "depth": spec[1],
+                "version": BENCHMARK_EVAL_VERSION,
+                "source_sha256": hashlib.sha256(search_path.read_bytes()).hexdigest()}
     return {"kind": spec[0], "version": "v1"}
 
 

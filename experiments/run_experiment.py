@@ -11,8 +11,9 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from ai.openings import (OPENING_SUITE_VERSION, get_test_openings,
-                         get_training_openings, get_validation_openings)
+from ai.openings import (OPENING_SUITE_VERSION, get_calibration_openings,
+                         get_test_openings, get_training_openings,
+                         get_validation_openings)
 from ai.persist import atomic_json_dump
 from ai.train_path_a import (GATE_GAMES, RESEARCH_PROTOCOL_VERSION,
                              genome_complexity)
@@ -76,28 +77,49 @@ def validate_cell_manifest(cell_dir: str, expected: dict) -> dict:
         manifest = json.load(f)
     params = manifest.get("parameters", {})
     problems = []
-    checks = {
-        "research_protocol": manifest.get("research_protocol"),
-        "config_sha256": manifest.get("config_sha256"),
-        "seed": params.get("seed"),
-        "depth": params.get("depth"),
-        "parameter_budget": params.get("parameter_budget"),
-        "fitness_mode": params.get("fitness_mode"),
-    }
-    wanted = {
-        "research_protocol": RESEARCH_PROTOCOL_VERSION,
-        "config_sha256": expected["config_sha256"],
-        "seed": expected["seed"],
-        "depth": expected["depth"],
-        "parameter_budget": expected["parameter_budget"],
-        "fitness_mode": expected["fitness_mode"],
-    }
+    checks = {"research_protocol": manifest.get("research_protocol"),
+              "config_sha256": manifest.get("config_sha256")}
+    wanted = {"research_protocol": RESEARCH_PROTOCOL_VERSION,
+              "config_sha256": expected["config_sha256"]}
+    parameter_keys = (
+        "seed", "depth", "parameter_budget", "fitness_mode",
+        "target_generations", "peer_rounds", "probe_every", "probe_games",
+        "fitness_openings", "candidate_top_k", "candidate_openings",
+        "rank_reliability_threshold", "ladder_min_gap",
+    )
+    for key in parameter_keys:
+        if key in expected:
+            checks[key] = params.get(key)
+            wanted[key] = expected[key]
     for key, value in wanted.items():
         if checks[key] != value:
             problems.append(key)
     if problems:
         raise ValueError(f"Invalid corrected run {cell_dir}: {', '.join(problems)}")
     return manifest
+
+
+def validate_run_complete(cell_dir: str, manifest: dict) -> dict:
+    path = os.path.join(cell_dir, "run_complete.json")
+    if not os.path.exists(path):
+        raise ValueError(f"Missing completion marker: {path}")
+    with open(path, encoding="utf-8") as file:
+        completion = json.load(file)
+    expected_hash = hashlib.sha256(
+        json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+    target = manifest.get("parameters", {}).get("target_generations")
+    problems = []
+    if completion.get("research_protocol") != RESEARCH_PROTOCOL_VERSION:
+        problems.append("research_protocol")
+    if completion.get("manifest_sha256") != expected_hash:
+        problems.append("manifest_sha256")
+    if completion.get("target_generations") != target:
+        problems.append("target_generations")
+    if completion.get("completed_generations", -1) < (target or 0):
+        problems.append("completed_generations")
+    if problems:
+        raise ValueError(f"Invalid completion marker {cell_dir}: {', '.join(problems)}")
+    return completion
 
 
 def build_protocol_manifest(args, conditions: dict, overrides: dict) -> dict:
@@ -122,15 +144,26 @@ def build_protocol_manifest(args, conditions: dict, overrides: dict) -> dict:
                "parameter_budget": values["parameter_budget"]}
         for name, values in conditions.items()
     }
+    cell_settings = {
+        "target_generations": args.generations,
+        "peer_rounds": args.peer_rounds,
+        "probe_every": args.probe_every,
+        "probe_games": args.probe_games,
+        "fitness_openings": args.fitness_openings,
+        "candidate_top_k": args.candidate_top_k,
+        "candidate_openings": args.candidate_openings,
+        "rank_reliability_threshold": args.min_rank_reliability,
+        "ladder_min_gap": args.min_ladder_gap,
+    }
     cells = [
         {"condition": name, "seed": seed, "directory": f"{name}_s{seed}",
          "config_sha256": condition_records[name]["config_sha256"],
          "depth": values["depth"],
          "parameter_budget": values["parameter_budget"],
-         "fitness_mode": args.fitness_mode}
+         "fitness_mode": args.fitness_mode, **cell_settings}
         for name, values in conditions.items() for seed in args.seeds
     ]
-    return {"schema": 1, "research_protocol": RESEARCH_PROTOCOL_VERSION,
+    return {"schema": 2, "research_protocol": RESEARCH_PROTOCOL_VERSION,
             "opening_suite": OPENING_SUITE_VERSION, "rq": args.rq,
             "conditions": condition_records, "settings": settings,
             "cells": cells}
@@ -145,7 +178,7 @@ def estimate_cell_games(pop_size: int, generations: int, peer_rounds: int,
              candidate_top_k * 2 * candidate_openings + GATE_GAMES)
     probes = sum(1 for generation in range(generations)
                  if generation % probe_every == 0) * 4 * probe_games
-    return generations * peer + max(generations - 1, 0) * later + probes
+    return generations * (peer + later) + probes
 
 
 def _parse_overrides(values) -> dict:
@@ -178,13 +211,14 @@ def _preflight(args, conditions: dict, overrides: dict) -> list[str]:
         raise ValueError("Corrected pilot requires 2 or 3 distinct seeds")
     if not 25 <= args.generations <= 50:
         raise ValueError("Corrected pilot requires 25 to 50 generations")
-    if args.fitness_mode != "strict":
-        raise ValueError("Corrected pilot must use strict fitness; shaped is ablation-only")
+    if args.fitness_mode != "shaped":
+        raise ValueError("Corrected pilot uses shaped training fitness; evaluation remains strict")
 
-    suites = [get_training_openings(), get_validation_openings(),
-              get_test_openings()]
+    suites = [get_training_openings(), get_calibration_openings(),
+              get_validation_openings(), get_test_openings()]
     hashes = [{opening.position.hash for opening in suite} for suite in suites]
-    if any(hashes[i] & hashes[j] for i in range(3) for j in range(i + 1, 3)):
+    if any(hashes[i] & hashes[j] for i in range(len(hashes))
+           for j in range(i + 1, len(hashes))):
         raise ValueError("Opening suites are not disjoint")
 
     lines = []
@@ -196,12 +230,22 @@ def _preflight(args, conditions: dict, overrides: dict) -> list[str]:
         complexity = genome_complexity(genome)
         if complexity["parameters"] > condition["parameter_budget"]:
             raise ValueError(f"{name} starts above its parameter budget")
+        structural_rates = (cfg.genome_config.conn_add_prob,
+                            cfg.genome_config.conn_delete_prob,
+                            cfg.genome_config.node_add_prob,
+                            cfg.genome_config.node_delete_prob)
+        if name == "neat" and not any(structural_rates):
+            raise ValueError("neat condition has no structural mutation")
+        if name.startswith("fixed") and any(structural_rates):
+            raise ValueError(f"{name} condition has structural mutation enabled")
+        if name == "fixed_nonlinear" and complexity["parameters"] != condition["parameter_budget"]:
+            raise ValueError("fixed_nonlinear does not exactly fill its parameter budget")
         games = estimate_cell_games(
             pop_size, args.generations, args.peer_rounds,
             args.fitness_openings, args.candidate_top_k,
             args.candidate_openings, args.probe_every, args.probe_games)
         lines.append(f"{name}: pop={pop_size}, depth={condition['depth']}, "
-                     f"initial_params={complexity['parameters']}, "
+                     f"initial_mutable_params={complexity['parameters']}, "
                      f"cap={condition['parameter_budget']}, games={games}")
     return lines
 
@@ -221,7 +265,7 @@ def main(argv=None):
     parser.add_argument("--probe-every", type=int, default=5)
     parser.add_argument("--probe-games", type=int, default=8)
     parser.add_argument("--fitness-mode", choices=("strict", "shaped"),
-                        default="strict")
+                        default="shaped")
     parser.add_argument("--fitness-openings", type=int, default=1)
     parser.add_argument("--candidate-top-k", type=int, default=3)
     parser.add_argument("--candidate-openings", type=int, default=2)
@@ -236,6 +280,13 @@ def main(argv=None):
     mode.add_argument("--dry-run", action="store_true",
                       help="explicitly print the plan without running games")
     args = parser.parse_args(argv)
+
+    if args.only:
+        known_cells = {f"{name}_s{seed}" for name in CONDITIONS[args.rq]
+                       for seed in args.seeds}
+        unknown = sorted(set(args.only) - known_cells)
+        if unknown:
+            parser.error("Unknown --only cells: " + ", ".join(unknown))
 
     try:
         overrides = _parse_overrides(args.extra)
@@ -253,9 +304,10 @@ def main(argv=None):
     if not args.execute:
         print("Dry run only. Supply preregistered thresholds and --execute to run.")
         return
-    if args.min_ladder_gap is None or args.min_rank_reliability is None:
-        parser.error("--execute requires --min-ladder-gap and --min-rank-reliability")
-    if not -1.0 <= args.min_rank_reliability <= 1.0:
+    if args.min_ladder_gap is None:
+        parser.error("--execute requires a preregistered --min-ladder-gap")
+    if (args.min_rank_reliability is not None and
+            not -1.0 <= args.min_rank_reliability <= 1.0):
         parser.error("--min-rank-reliability must be in [-1, 1]")
 
     manifest = build_protocol_manifest(args, conditions, overrides)

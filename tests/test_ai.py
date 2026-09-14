@@ -1,5 +1,8 @@
 """Tests for features, search behavior, arena, and Elo fitting."""
 
+import os
+import pytest
+
 from checkers.bitboard import NUM_SQUARES, Position, rc_to_sq
 from ai.arena import play_match
 from ai.elo import fit_elo
@@ -95,6 +98,12 @@ def test_elo_fit_direction_and_scale():
     ratings = fit_elo(games, anchor="B", anchor_rating=0.0)
     diff = ratings["A"] - ratings["B"]
     assert 280 < diff < 500, f"unexpected Elo gap {diff}"
+
+    separated = [("A", "B", 1.0)] * 32
+    short = fit_elo(separated, anchor="B", iterations=20)
+    long = fit_elo(separated, anchor="B", iterations=1000)
+    assert short["A"] == pytest.approx(long["A"], abs=1e-8)
+    assert 0.0 < short["A"] < 1000.0
 
 
 def _pruned_stock_network(genome, config):
@@ -303,7 +312,7 @@ def test_color_pair_reuses_opening_and_strict_cap_is_draw():
     assert records[0]["moves"] == records[1]["moves"]
     assert [r["meta"]["a_is_p1"] for r in records] == [True, False]
     assert all(r["winner"] == 0 and r["reason"] == "max_plies" for r in records)
-    assert all(r["protocol"] == "paired-strict-v1" for r in records)
+    assert all(r["protocol"] == "paired-strict-v2" for r in records)
 
 
 def test_deterministic_neat_seeding():
@@ -388,26 +397,37 @@ def test_neat_checkpoint_resume_is_generation_exact_and_deterministic(tmp_path):
 
 
 def test_openings_suite_split_and_validity():
-    from ai.openings import get_validation_openings, get_test_openings
+    from ai.openings import (get_calibration_openings, get_test_openings,
+                             get_training_openings, get_validation_openings)
 
+    train_ops = get_training_openings()
+    calibration_ops = get_calibration_openings()
     val_ops = get_validation_openings()
     test_ops = get_test_openings()
 
+    assert len(train_ops) == 32
+    assert len(calibration_ops) == 32
     assert len(val_ops) == 16, f"Expected 16 validation openings, got {len(val_ops)}"
     assert len(test_ops) == 32, f"Expected 32 test openings, got {len(test_ops)}"
 
-    val_ids = {op.id for op in val_ops}
-    test_ids = {op.id for op in test_ops}
-    assert val_ids.isdisjoint(test_ids), "Validation and test opening IDs must be disjoint"
-
-    val_hashes = {op.position.hash for op in val_ops}
-    test_hashes = {op.position.hash for op in test_ops}
-    assert val_hashes.isdisjoint(test_hashes), "Validation and test positions must be disjoint"
+    suites = (train_ops, calibration_ops, val_ops, test_ops)
+    for index, left in enumerate(suites):
+        for right in suites[index + 1:]:
+            assert {op.id for op in left}.isdisjoint(op.id for op in right)
+            assert {op.position.hash for op in left}.isdisjoint(
+                op.position.hash for op in right)
 
     for op in val_ops + test_ops:
         assert op.position.turn == 1, "2-ply openings must return turn to player 1"
         assert len(op.move_history) == 2, "2-ply openings must have 2 moves in history"
         assert len(op.position.legal_moves()) > 0, "Opening position must have legal moves"
+    for op in train_ops + calibration_ops:
+        assert op.position.turn == 1
+        assert len(op.move_history) == 4
+        assert len(op.position.legal_moves()) > 0
+
+    with pytest.raises(ValueError, match="suite has 16"):
+        get_validation_openings(17)
 
 
 def test_pair_opening_tasks_and_raw_logging(tmp_path):
@@ -464,6 +484,30 @@ def test_fixed_nonlinear_config_and_phenotype():
     assert -1.0 <= out[0] <= 1.0
 
 
+def test_fixed_nonlinear_population_has_homologous_topology():
+    import random
+    import neat
+    from ai.ladder import load_neat_config
+
+    config = load_neat_config("neat_fixed_nonlinear_config.txt", fresh=True)
+    config.pop_size = 16
+    random.seed(123)
+    population = neat.Population(config)
+    signatures = {
+        (tuple(sorted(genome.nodes)), tuple(sorted(genome.connections)))
+        for genome in population.population.values()
+    }
+    assert len(signatures) == 1
+    assert len(population.species.species) == 1
+
+    def evaluate(genomes, _config):
+        for _gid, genome in genomes:
+            genome.fitness = 0.5
+
+    population.run(evaluate, 1)
+    assert len(population.population) == 16
+
+
 def test_shared_anchor_panel_invariance():
     import random
     from ai.arena import pair_tasks
@@ -485,5 +529,328 @@ def test_shared_anchor_panel_invariance():
 
     assert len(tasks1) == len(tasks2) == 2
     # Opponent spec is identical for both
-    assert tasks1[0][1] == tasks2[0][1] == hof_spec
-    assert tasks1[1][0] == tasks2[1][0] == hof_spec
+    assert tasks1[0].spec_p2 == tasks2[0].spec_p2 == hof_spec
+    assert tasks1[1].spec_p1 == tasks2[1].spec_p1 == hof_spec
+
+
+def test_benchmark_eval_gives_positional_gradient():
+    """benchmark_eval must score advanced/center pieces higher than pure material.
+
+    This is the guard against reverting to material_eval in the ladder, which
+    causes minimax / game-tree pathology (d4 loses to d1 under pure material).
+
+    Position semantics: P1 home row = 7, crowns at row 0 (advancement = 7 - r).
+                        P2 home row = 0, crowns at row 7 (advancement = r).
+    """
+    from checkers.bitboard import Position, rc_to_sq
+    from ai.search import benchmark_eval, material_eval
+
+    def sq(r, c):
+        s = rc_to_sq(r, c)
+        assert s >= 0, f"({r},{c}) is not a valid dark square"
+        return s
+
+    # Advancement test: P1 at row 1 (adv=6 toward row 0), P2 at row 1 (adv=1 toward row 7).
+    # Equal material; P1 far more advanced → benchmark_eval > 0, material_eval == 0.
+    # Valid dark squares: (1,2) and (1,0).
+    pos_adv = Position(m1=1 << sq(1, 2), k1=0, m2=1 << sq(1, 0), k2=0, turn=1)
+    assert material_eval(pos_adv) == 0.0
+    assert benchmark_eval(pos_adv) > 0.0   # P1 far more advanced (+20 expected)
+
+    # Center bonus test: P1 at (2,3) [rows 2-5, cols 2-5 → center] vs P2 at (5,0) [edge].
+    # Equal material and equal advancement (both adv=5); only center bonus differs.
+    pos_center = Position(m1=1 << sq(2, 3), k1=0, m2=1 << sq(5, 0), k2=0, turn=1)
+    assert material_eval(pos_center) == 0.0
+    assert benchmark_eval(pos_center) > 0.0  # P1 center bonus (+3 expected)
+
+
+
+def test_ladder_uses_benchmark_eval_not_material_eval():
+    """The LADDER's 'material' agent specs must resolve to benchmark_eval.
+
+    This is the critical regression guard: if someone reverts make_agent to
+    use material_eval, minimax pathology returns and d4 loses to d1.
+    """
+    import inspect
+    from ai.ladder import make_agent, LADDER
+
+    for name, spec in LADDER:
+        if spec[0] == "material":
+            agent = make_agent(spec, seed=0)
+            # The searcher's eval_fn should be benchmark_eval, not material_eval
+            fn = agent.searcher.eval_fn
+            src = inspect.getsource(fn)
+            assert "benchmark_eval" in src or "adv" in src, (
+                f"Ladder rung '{name}' is using pure material_eval — "
+                "this causes minimax pathology. Restore benchmark_eval in make_agent."
+            )
+
+
+def test_aggregate_fitness_strict_and_shaped():
+    from ai.train_path_a import aggregate_fitness
+
+    records = [
+        # Peer game 1: A (gid 1) vs B (gid 2), A is p1, win for A
+        {"winner": 1, "p1_strict": 1.0, "p1_shaped": 1.0,
+         "meta": {"type": "peer", "a": 1, "b": 2, "a_is_p1": True}},
+        # Peer game 2: A (gid 1) vs B (gid 2), B is p1, draw with material advantage for p1 (B)
+        {"winner": 0, "p1_strict": 0.5, "p1_shaped": 0.58,
+         "meta": {"type": "peer", "a": 1, "b": 2, "a_is_p1": False}},
+        # HOF game: A (gid 1) vs HOF anchor, A is p1, draw with material advantage for p1 (A)
+        {"winner": 0, "p1_strict": 0.5, "p1_shaped": 0.55,
+         "meta": {"type": "hof", "a": 1, "b": None, "a_is_p1": True}},
+    ]
+
+    # In strict mode:
+    # Game 1: gid 1 gets 1.0, gid 2 gets 0.0
+    # Game 2: gid 1 gets 1.0 - 0.5 = 0.5, gid 2 gets 0.5
+    # Game 3: gid 1 gets 0.5
+    # Total gid 1: 1.0 + 0.5 + 0.5 = 2.0; gid 2: 0.0 + 0.5 = 0.5
+    pts_strict, played_strict = aggregate_fitness(records, [1, 2], mode="strict")
+    assert pts_strict[1] == pytest.approx(2.0)
+    assert pts_strict[2] == pytest.approx(0.5)
+    assert played_strict[1] == 3
+    assert played_strict[2] == 2
+
+    # In shaped mode:
+    # Game 1: gid 1 gets 1.0, gid 2 gets 0.0
+    # Game 2: gid 1 gets 1.0 - 0.58 = 0.42, gid 2 gets 0.58
+    # Game 3: gid 1 gets 0.55
+    # Total gid 1: 1.0 + 0.42 + 0.55 = 1.97; gid 2: 0.58
+    pts_shaped, played_shaped = aggregate_fitness(records, [1, 2], mode="shaped")
+    assert pts_shaped[1] == pytest.approx(1.97)
+    assert pts_shaped[2] == pytest.approx(0.58)
+
+
+def test_pairwise_rank_reliability():
+    from ai.train_path_a import pairwise_rank_reliability
+
+    gids = [1, 2, 3]
+    # Perfect concordance
+    s1 = {1: 1.0, 2: 0.8, 3: 0.6}
+    s2 = {1: 0.9, 2: 0.7, 3: 0.5}
+    assert pairwise_rank_reliability(s1, s2, gids) == pytest.approx(1.0)
+
+    # Perfect inversion
+    s3 = {1: 0.5, 2: 0.7, 3: 0.9}
+    assert pairwise_rank_reliability(s1, s3, gids) == pytest.approx(-1.0)
+
+    # Partial / mixed agreement
+    s4 = {1: 1.0, 2: 0.5, 3: 0.7}
+    # pairs: (1,2) s1:1>2, s4:1>2 (concordant)
+    # (1,3) s1:1>3, s4:1>3 (concordant)
+    # (2,3) s1:2>3, s4:2<3 (discordant)
+    # concordance: 2-1 / 3 = 1/3
+    assert pairwise_rank_reliability(s1, s4, gids) == pytest.approx(1.0 / 3.0)
+
+    # Ties: ignored in numerator and denominator
+    s5 = {1: 1.0, 2: 0.8, 3: 0.8}
+    # (1,2) concordant, (1,3) concordant, (2,3) tie in s5 -> ignored
+    # 2 concordant / 2 compared = 1.0
+    assert pairwise_rank_reliability(s1, s5, gids) == pytest.approx(1.0)
+
+
+def test_build_fitness_tasks_and_anchors():
+    import random
+    from ai.ladder import neat_spec, load_neat_config
+    from ai.train_path_a import build_fitness_tasks
+    import neat
+
+    cfg = load_neat_config("neat_value_config.txt")
+    gids = [1, 2, 3, 4]
+    specs = {}
+    for gid in gids:
+        g = neat.DefaultGenome(gid)
+        g.configure_new(cfg.genome_config)
+        specs[gid] = neat_spec(g, "neat_value_config.txt", 1)
+
+    hof_genome = neat.DefaultGenome(99)
+    hof_genome.configure_new(cfg.genome_config)
+    hall_of_fame = [{
+        "genome": hof_genome,
+        "genome_sha256": "fake_sha256",
+        "generation": 0,
+        "gate_score": "seed",
+        "fitness_mode": "strict",
+    }]
+
+    rng = random.Random(42)
+    tasks, panel = build_fitness_tasks(
+        gids, specs, hall_of_fame, rng,
+        peer_rounds=1, openings_per_pair=1,
+        max_plies=100, generation=1)
+
+    # 4 genomes in 1 peer round -> 2 pairings * 1 opening * 2 colors = 4 peer tasks
+    # 1 HOF anchor faced by all 4 genomes -> 4 genomes * 1 opening * 2 colors = 8 HOF tasks
+    # Total tasks = 12
+    assert len(tasks) == 12
+    assert len(panel) == 1
+    peer_tasks = [t for t in tasks if t.meta["type"] == "peer"]
+    hof_tasks = [t for t in tasks if t.meta["type"] == "hof"]
+    assert len(peer_tasks) == 4
+    assert len(hof_tasks) == 8
+
+
+def test_ladder_calibration_manifest_and_monotonicity():
+    from ai.train_path_a import (ladder_calibration_manifest,
+                                 require_monotonic_ladder)
+
+    # Default uses 32 independent calibration openings, each played once per color.
+    manifest = ladder_calibration_manifest(seed=7, games_per_pair=64, max_plies=150)
+    assert manifest["games_per_pair"] == 64
+    assert manifest["game_protocol"] == "paired-strict-v2"
+    assert len(manifest["opening_ids"]) == 32
+    assert len(set(manifest["opening_ids"])) == 32
+    assert manifest["rating_model"] == "bradley-terry-virtual-draw-v1"
+    assert manifest["benchmark_eval"] == "material-positional-v1"
+    assert manifest["adjudicate"] is False
+
+    # Legacy 32-game manifest still valid.
+    manifest32 = ladder_calibration_manifest(seed=7, games_per_pair=32, max_plies=150)
+    assert manifest32["games_per_pair"] == 32
+    assert len(manifest32["opening_ids"]) == 16
+
+    with pytest.raises(ValueError, match="even number"):
+        ladder_calibration_manifest(games_per_pair=33)
+
+    with pytest.raises(ValueError, match="even number"):
+        ladder_calibration_manifest(games_per_pair=66)  # above new cap of 64
+
+    valid_ratings = {"material-d1": 100.0, "material-d2": 250.0, "material-d4": 400.0}
+    require_monotonic_ladder(valid_ratings, min_gap=50.0)
+
+    # Not strictly increasing
+    inverted_ratings = {"material-d1": 300.0, "material-d2": 250.0, "material-d4": 400.0}
+    with pytest.raises(ValueError, match="Ladder stability gate failed"):
+        require_monotonic_ladder(inverted_ratings, min_gap=0.0)
+
+    # Gap too small relative to explicit 50-Elo threshold.
+    small_gap_ratings = {"material-d1": 100.0, "material-d2": 110.0, "material-d4": 200.0}
+    with pytest.raises(ValueError, match="Ladder stability gate failed"):
+        require_monotonic_ladder(small_gap_ratings, min_gap=50.0)
+
+    # A positive gap passes the default engineering ordering check.
+    exact_gap_ratings = {"material-d1": 0.0, "material-d2": 25.0, "material-d4": 50.0}
+    require_monotonic_ladder(exact_gap_ratings)  # should not raise
+
+    tied_ratings = {"material-d1": 0.0, "material-d2": 0.0, "material-d4": 1.0}
+    with pytest.raises(ValueError, match="Ladder stability gate failed"):
+        require_monotonic_ladder(tied_ratings, min_gap=0.0)
+
+
+def test_manifest_validation_and_rejection(tmp_path):
+    import json
+    from ai.persist import atomic_json_dump
+    from ai.train_path_a import RESEARCH_PROTOCOL_VERSION
+    from experiments.run_experiment import validate_cell_manifest
+
+    cell_dir = str(tmp_path / "test_cell")
+    os.makedirs(cell_dir, exist_ok=True)
+
+    manifest = {
+        "schema": 2,
+        "research_protocol": RESEARCH_PROTOCOL_VERSION,
+        "config_name": "neat_value_config.txt",
+        "config_sha256": "abc123sha",
+        "parameters": {
+            "seed": 0,
+            "depth": 4,
+            "parameter_budget": 305,
+            "fitness_mode": "strict",
+        }
+    }
+    atomic_json_dump(manifest, os.path.join(cell_dir, "run_manifest.json"))
+
+    expected = {
+        "config_sha256": "abc123sha",
+        "seed": 0,
+        "depth": 4,
+        "parameter_budget": 305,
+        "fitness_mode": "strict",
+    }
+    # Matching passes
+    validated = validate_cell_manifest(cell_dir, expected)
+    assert validated["research_protocol"] == RESEARCH_PROTOCOL_VERSION
+
+    # Mismatched seed
+    with pytest.raises(ValueError, match="Invalid corrected run"):
+        validate_cell_manifest(cell_dir, {**expected, "seed": 1})
+
+    # Mismatched config sha256
+    with pytest.raises(ValueError, match="Invalid corrected run"):
+        validate_cell_manifest(cell_dir, {**expected, "config_sha256": "other"})
+
+
+def test_completion_marker_validation(tmp_path):
+    import hashlib
+    import json
+    from ai.persist import atomic_json_dump
+    from ai.train_path_a import RESEARCH_PROTOCOL_VERSION
+    from experiments.run_experiment import validate_run_complete
+
+    cell_dir = tmp_path / "cell"
+    cell_dir.mkdir()
+    manifest = {"parameters": {"target_generations": 25}}
+    marker = {
+        "research_protocol": RESEARCH_PROTOCOL_VERSION,
+        "manifest_sha256": hashlib.sha256(
+            json.dumps(manifest, sort_keys=True).encode()).hexdigest(),
+        "target_generations": 25,
+        "completed_generations": 25,
+    }
+    atomic_json_dump(marker, str(cell_dir / "run_complete.json"))
+    validate_run_complete(str(cell_dir), manifest)
+
+    marker["completed_generations"] = 24
+    atomic_json_dump(marker, str(cell_dir / "run_complete.json"))
+    with pytest.raises(ValueError, match="completed_generations"):
+        validate_run_complete(str(cell_dir), manifest)
+
+
+def test_student_t_ci95_calculation():
+    from experiments.final_eval import student_t_ci95
+
+    assert student_t_ci95([]) == 0.0
+    assert student_t_ci95([42.0]) == 0.0
+
+    # For [10.0, 20.0]:
+    # mean = 15.0, var = (5^2 + 5^2) / 1 = 50.0, se = sqrt(50/2) = 5.0
+    # df=1 -> t=12.706 -> CI = 12.706 * 5.0 = 63.53
+    ci_2 = student_t_ci95([10.0, 20.0])
+    assert ci_2 == pytest.approx(63.53, abs=0.01)
+
+    # For 3 values [10.0, 15.0, 20.0]:
+    # mean = 15.0, var = (25 + 0 + 25)/2 = 25.0, se = sqrt(25/3) = 2.88675
+    # df=2 -> t=4.303 -> CI = 4.303 * 2.88675 = 12.4217
+    ci_3 = student_t_ci95([10.0, 15.0, 20.0])
+    assert ci_3 == pytest.approx(12.4217, abs=0.01)
+
+
+def test_final_eval_enforces_manifest_and_validates_args(tmp_path):
+    from experiments.final_eval import main as final_eval_main
+
+    # Odd games argument must fail
+    with pytest.raises(SystemExit):
+        final_eval_main(["--rq", "rq1_topo", "--games", "3"])
+
+    # Games out of bounds must fail
+    with pytest.raises(SystemExit):
+        final_eval_main(["--rq", "rq1_topo", "--games", "100"])
+
+    # Missing protocol manifest must exit unless --allow-unmanifested
+    empty_root = tmp_path / "empty_root"
+    empty_root.mkdir()
+    with pytest.raises(SystemExit):
+        final_eval_main(["--rq", "rq1_topo", "--run-root", str(empty_root)])
+
+
+def test_aggregate_load_cells_handles_empty(tmp_path):
+    from experiments.aggregate import load_cells
+
+    empty_root = tmp_path / "empty_root"
+    empty_root.mkdir()
+    elos, nodes, conns, params = load_cells(str(empty_root), "rq1_topo")
+    assert len(elos) == 0
+    assert len(nodes) == 0
+    assert len(conns) == 0
+    assert len(params) == 0

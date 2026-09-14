@@ -4,7 +4,7 @@ Agents are constructed from picklable *specs* so they can be shipped to
 worker processes:
 
 - ``('random',)``                                   uniform random legal move
-- ``('material', depth)``                           alpha-beta, material-only eval
+- ``('material', depth)``                           alpha-beta, benchmark eval
 - ``('neat', genome_bytes, config_path, depth)``    alpha-beta, evolved value net
 
 The ladder (Random, Material-1/2/4/6) is used for MEASUREMENT ONLY - never
@@ -18,19 +18,51 @@ import random
 
 import neat
 
-from ai.search import Searcher, material_eval
+from ai.search import Searcher, benchmark_eval
 from ai.value_net import ValueNetwork
 
 _CONFIG_CACHE: dict[str, neat.Config] = {}
+BENCHMARK_EVAL_VERSION = "material-positional-v1"
+
+
+class DefaultGenome(neat.DefaultGenome):
+    """Give configured initial hidden nodes common innovation IDs.
+
+    neat-python otherwise allocates fresh hidden IDs for every initial genome,
+    making identical fixed topologies entirely disjoint during speciation and
+    crossover.
+    """
+
+    def configure_new(self, config):
+        super().configure_new(config)
+        hidden = sorted(key for key in self.nodes
+                        if key not in config.output_keys)
+        canonical = range(max(config.output_keys, default=-1) + 1,
+                          max(config.output_keys, default=-1) + 1 + len(hidden))
+        mapping = dict(zip(hidden, canonical))
+        if all(old == new for old, new in mapping.items()):
+            return
+        remapped_nodes = {}
+        for old_key, gene in self.nodes.items():
+            new_key = mapping.get(old_key, old_key)
+            gene.key = new_key
+            remapped_nodes[new_key] = gene
+        remapped_connections = {}
+        for (source, target), gene in self.connections.items():
+            new_key = (mapping.get(source, source), mapping.get(target, target))
+            gene.key = new_key
+            remapped_connections[new_key] = gene
+        self.nodes = remapped_nodes
+        self.connections = remapped_connections
 
 
 def load_neat_config(path: str, fresh: bool = False) -> neat.Config:
     if fresh:
-        return neat.Config(neat.DefaultGenome, neat.DefaultReproduction,
+        return neat.Config(DefaultGenome, neat.DefaultReproduction,
                            neat.DefaultSpeciesSet, neat.DefaultStagnation, path)
     cfg = _CONFIG_CACHE.get(path)
     if cfg is None:
-        cfg = neat.Config(neat.DefaultGenome, neat.DefaultReproduction,
+        cfg = neat.Config(DefaultGenome, neat.DefaultReproduction,
                           neat.DefaultSpeciesSet, neat.DefaultStagnation, path)
         _CONFIG_CACHE[path] = cfg
     return cfg
@@ -63,7 +95,7 @@ def make_agent(spec: tuple, seed=None):
         return RandomAgent(seed)
     if kind == "material":
         depth = spec[1]
-        return SearchAgent(material_eval, depth, seed, name=f"material-d{depth}")
+        return SearchAgent(benchmark_eval, depth, seed, name=f"material-d{depth}")
     if kind == "neat":
         _, genome_bytes, config_path, depth = spec
         genome = pickle.loads(genome_bytes)
