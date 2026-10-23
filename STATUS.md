@@ -235,3 +235,10 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
   but the logged weight_norm used Accelerate's BLAS nrm2, whose last bit
   depends on array alignment; now an exactly rounded fsum. **Preregistration
   frozen** (tag `prereg-main-v1`). Next: `zsh experiments/main_runs.sh`.
+- 2026-10-23: Final evaluation + analysis code written while main runs train:
+  `experiments/main_eval.py` (resumable; blocks primary / depth / roundrobin /
+  endgame; ~1,476 matches x 156 games, est. 2-3 h) and
+  `experiments/main_analysis.py` (Welch + Holm, H3 contrast, permutation,
+  depth slopes, Bradley-Terry with opening bootstrap, endgame) with
+  `tests/test_main_analysis.py`. Deviation 1 logged in PREREGISTRATION.md
+  (smoke run touched test ballots with throwaway nets; deleted unread; guard fixed).

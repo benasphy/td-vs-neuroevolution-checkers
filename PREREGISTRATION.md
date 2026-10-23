@@ -167,4 +167,13 @@ SD 0.06, 0.75 at SD 0.08 and 0.56 at SD 0.10; the pilot differences for H1
 
 ## Deviations
 
-(none yet)
+1. **2026-10-23, accidental test-ballot games with throwaway networks.**
+   While developing `experiments/main_eval.py`, a guard meant to block the
+   test split checked only for modified *tracked* files; the new script was
+   still untracked, so a smoke-test command played 3,360 games on the test
+   ballots between six throwaway 2-generation networks from a smoke run
+   (not main-run champions) and the expert/basic references. The process was
+   stopped and the output deleted **unread**; no main-run champion existed
+   yet and no result was looked at, so no analysis choice was informed by it.
+   The guard now requires the evaluation code to be committed and unmodified
+   and exactly the 50 registered runs (seeds 100-109) to be present.
