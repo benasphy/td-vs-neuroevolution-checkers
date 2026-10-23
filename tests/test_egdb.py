@@ -123,3 +123,36 @@ def test_db_accuracy_tool(db4):
     assert 0 < rand["error_rate"] < 1
     assert deep["error_rate"] < rand["error_rate"]
     assert rand["ci95"][0] <= rand["error_rate"] <= rand["ci95"][1]
+
+
+def test_showcase_agent_with_db_plays_perfect_endgames(db4):
+    """With the DB attached the search never drops a win or draw, and it
+    converts won positions under the 40-move and repetition rules (the DB
+    stores win/draw/loss only, so this needs search beyond DB hits)."""
+    import random
+
+    from checkers.bitboard import CROWN_MASK
+    from experiments import db_accuracy
+
+    probe = checkers_rs.Egdb(db4, 4)
+    items = db_accuracy.sample_positions(probe, 4, 150, seed=11, balanced=False)
+    agent = checkers_rs.Agent.expert(2).with_egdb(probe)
+    assert db_accuracy.score(agent, items, seed=0)["error_rate"] == 0
+    assert checkers_rs.Agent.expert(1).with_egdb(probe).think(
+        (0xFFF0_0000, 0, 0xFFF, 0, 1, 0), [Position.initial().hash], 0)[2] == 1
+
+    rng, wins = random.Random(3), []
+    while len(wins) < 12:
+        masks = [0, 0, 0, 0]
+        for s in rng.sample(range(32), 4):
+            masks[rng.randrange(4)] |= 1 << s
+        m1, k1, m2, k2 = masks
+        t = (m1, k1, m2, k2, 1, 0)
+        if (not (m1 & CROWN_MASK[1] or m2 & CROWN_MASK[2]) and (m1 | k1) and
+                bin(m2 | k2).count("1") >= 2 and probe.value(t) == 1):
+            wins.append(t)
+    show = checkers_rs.Agent.expert(12).with_egdb(probe)
+    for i, t in enumerate(wins):
+        winner, reason, *_ = checkers_rs.play_game(
+            show, i, checkers_rs.Agent.expert(4), i, t, [checkers_rs.position_hash(t)], 0, 300)
+        assert (winner, reason) == (1, "natural"), (t, reason)

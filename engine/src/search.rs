@@ -9,14 +9,19 @@
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::Arc;
 use std::time::Instant;
 
 use crate::board::{Move, Position};
+use crate::egdb::{Db, LOSS, WIN};
 use crate::net::Network;
 
 pub const MATE: f64 = 100_000.0;
 pub const MATE_BAND: f64 = MATE - 500.0;
 pub const MAX_HMC_PLIES: u32 = 80;
+/// Endgame-database win score (below MATE_BAND, so real mates still rank
+/// higher and the TT treats it as an ordinary value).
+pub const DB_WIN: f64 = 20_000.0;
 const MAX_PLY: u32 = 100;
 /// Principal-variation leaf kinds (`Searcher::best_move_leaf`).
 pub const LEAF_EVAL: u8 = 0;
@@ -156,6 +161,15 @@ pub struct Searcher {
     move_bufs: Vec<Vec<Move>>,
     killers: [[(u8, u8); 2]; MAX_KILLER_PLY],
     history: Box<[[[u32; 32]; 32]; 2]>,
+    /// Endgame database probed at every non-root node (showcase agent only;
+    /// research agents never get one).
+    pub egdb: Option<Arc<Db>>,
+    pub db_hits: u64,
+    /// Root side and its database value when the root is in the database.
+    db_root: Option<(u8, u8)>,
+    /// Depth and root score of the last completed iteration of `best_move`.
+    pub last_depth: i32,
+    pub last_score: f64,
 }
 
 /// Slots for a search of `depth` plies: grows with the tree, about 64 bytes
@@ -171,7 +185,52 @@ impl Searcher {
                    tt: Vec::new(), tt_age: 0, rep: RepMap::default(),
                    rep_digest: 0, deadline: None, timed_out: false, vals: Vec::new(),
                    move_bufs: Vec::new(), killers: [[(0, 0); 2]; MAX_KILLER_PLY],
-                   history: Box::new([[[0; 32]; 32]; 2]) }
+                   history: Box::new([[[0; 32]; 32]; 2]), egdb: None, db_hits: 0, db_root: None,
+                   last_depth: 0, last_score: 0.0 }
+    }
+
+    /// Database result as a search score for the side to move. Wins rank
+    /// above every non-database score; inside a won (lost) region the expert
+    /// eval and the half-move clock steer toward (away from) progress, since
+    /// the database stores win/draw/loss only and the 40-move rule applies.
+    /// `exact_draw`: score a draw as 0 (a result) rather than by the
+    /// heuristic (a drawn region still played for chances).
+    fn db_score(pos: &Position, v: u8, exact_draw: bool) -> f64 {
+        let h = crate::expert::expert_eval(pos).clamp(-2000.0, 2000.0);
+        let clock = 20.0 * pos.hmc as f64;
+        match v {
+            WIN => DB_WIN + h - clock,
+            LOSS => -DB_WIN + h + clock,
+            _ if exact_draw => 0.0,
+            _ => h,
+        }
+    }
+
+    /// Database value (side to move) if the position is covered.
+    #[inline]
+    fn db_value(&mut self, pos: &Position) -> Option<u8> {
+        let db = self.egdb.as_ref()?;
+        if pos.occupied().count_ones() > db.max_pieces {
+            return None;
+        }
+        let v = db.value(pos)?;
+        self.db_hits += 1;
+        Some(v)
+    }
+
+    /// Whether `v` (for the side to move at `pos`) keeps the root's result.
+    /// Nodes that change it are scored from the database and cut; nodes that
+    /// keep it are searched on, so the engine still makes progress (wins
+    /// within the 40-move rule, sidesteps repetitions) inside an endgame.
+    #[inline]
+    fn db_keeps_root_result(&self, pos: &Position, v: u8) -> bool {
+        let Some((root_turn, root_v)) = self.db_root else { return false };
+        let flip = |v| match v { WIN => LOSS, LOSS => WIN, d => d };
+        (if pos.turn == root_turn { v } else { flip(v) }) == root_v
+    }
+
+    fn set_db_root(&mut self, pos: &Position) {
+        self.db_root = self.db_value(pos).map(|v| (pos.turn, v));
     }
 
     #[inline]
@@ -233,6 +292,7 @@ impl Searcher {
     /// child; used for differential tests against the Python searcher).
     pub fn root_value(&mut self, pos: &Position, history: &[u64], depth: i32) -> f64 {
         self.reset_root(history, depth, false);
+        self.set_db_root(pos);
         self.deadline = None;
         let moves = pos.legal_moves();
         if moves.is_empty() {
@@ -252,10 +312,13 @@ impl Searcher {
     pub fn best_move(&mut self, pos: &Position, history: &[u64],
                      max_seconds: Option<f64>) -> Option<Move> {
         self.reset_root(history, self.depth, max_seconds.is_some());
+        self.set_db_root(pos);
         let moves = pos.legal_moves();
         if moves.is_empty() {
             return None;
         }
+        self.last_depth = 0;
+        self.last_score = 0.0;
         if moves.len() == 1 {
             return Some(moves[0]);
         }
@@ -286,6 +349,8 @@ impl Searcher {
             ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
             order = ranked.into_iter().map(|(_, m)| m).collect();
             best = order[0];
+            self.last_depth = d;
+            self.last_score = alpha;
             if alpha >= MATE_BAND {
                 break;
             }
@@ -458,6 +523,12 @@ impl Searcher {
         if self.rep.get(&pos.hash).copied().unwrap_or(0) >= 2 {
             return 0.0;
         }
+        let db = self.db_value(pos);
+        if let Some(v) = db {
+            if !self.db_keeps_root_result(pos, v) {
+                return Self::db_score(pos, v, true);
+            }
+        }
         let idx = self.tt_index(pos.hash, pos.hmc, self.rep_digest);
         let slot = self.tt[idx];
         let hit = slot.age == self.tt_age && slot.hash == pos.hash && slot.hmc == pos.hmc
@@ -483,7 +554,10 @@ impl Searcher {
         }
         let is_jump = moves[0].cap != 0;
         if (depth <= 0 && !is_jump) || ply >= MAX_PLY {
-            return self.evaluate(pos);
+            return match db {
+                Some(v) => Self::db_score(pos, v, false),
+                None => self.evaluate(pos),
+            };
         }
         self.order_moves(moves, ply, pos.turn, tt_move);
         let child_depth = if moves.len() == 1 && depth > 0 { depth } else { depth - 1 };

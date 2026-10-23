@@ -9,7 +9,8 @@ use crate::search::{Eval, Rng, Searcher, MAX_HMC_PLIES};
 #[derive(Clone, Debug)]
 pub enum AgentSpec {
     Random,
-    Search { eval: Eval, depth: i32, max_seconds: Option<f64> },
+    Search { eval: Eval, depth: i32, max_seconds: Option<f64>,
+             egdb: Option<std::sync::Arc<crate::egdb::Db>> },
 }
 
 pub enum Agent {
@@ -21,8 +22,10 @@ impl Agent {
     pub fn new(spec: &AgentSpec, seed: u64) -> Agent {
         match spec {
             AgentSpec::Random => Agent::Random(Rng::new(seed)),
-            AgentSpec::Search { eval, depth, max_seconds } => {
-                Agent::Search(Box::new(Searcher::new(eval.clone(), *depth, seed)), *max_seconds)
+            AgentSpec::Search { eval, depth, max_seconds, egdb } => {
+                let mut searcher = Searcher::new(eval.clone(), *depth, seed);
+                searcher.egdb = egdb.clone();
+                Agent::Search(Box::new(searcher), *max_seconds)
             }
         }
     }

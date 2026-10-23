@@ -57,21 +57,21 @@ impl Agent {
     #[staticmethod]
     #[pyo3(signature = (depth, max_seconds=None))]
     fn benchmark(depth: i32, max_seconds: Option<f64>) -> Agent {
-        Agent { spec: AgentSpec::Search { eval: Eval::Benchmark, depth, max_seconds } }
+        Agent { spec: AgentSpec::Search { eval: Eval::Benchmark, depth, max_seconds, egdb: None } }
     }
 
     /// Alpha-beta with the expert hand-crafted evaluation (`expert.rs`).
     #[staticmethod]
     #[pyo3(signature = (depth, max_seconds=None))]
     fn expert(depth: i32, max_seconds: Option<f64>) -> Agent {
-        Agent { spec: AgentSpec::Search { eval: Eval::Expert, depth, max_seconds } }
+        Agent { spec: AgentSpec::Search { eval: Eval::Expert, depth, max_seconds, egdb: None } }
     }
 
     /// Alpha-beta with pure `material_eval`.
     #[staticmethod]
     #[pyo3(signature = (depth, max_seconds=None))]
     fn material(depth: i32, max_seconds: Option<f64>) -> Agent {
-        Agent { spec: AgentSpec::Search { eval: Eval::Material, depth, max_seconds } }
+        Agent { spec: AgentSpec::Search { eval: Eval::Material, depth, max_seconds, egdb: None } }
     }
 
     /// Alpha-beta with a compiled NEAT network. `steps` items are
@@ -87,7 +87,7 @@ impl Agent {
             compiled.push(Step { target, act, bias, response, inputs });
         }
         let net = Network::new(size, output, compiled).map_err(PyValueError::new_err)?;
-        Ok(Agent { spec: AgentSpec::Search { eval: Eval::Network(net), depth, max_seconds } })
+        Ok(Agent { spec: AgentSpec::Search { eval: Eval::Network(net), depth, max_seconds, egdb: None } })
     }
 
     /// Static evaluation of `pos` (network: clamped value in [-1, 1]).
@@ -132,6 +132,35 @@ impl Agent {
         Ok((winner, reason.to_string(), plies, records.into_iter()
             .map(|r| (r.root_turn, r.value, (r.leaf.m1, r.leaf.k1, r.leaf.m2, r.leaf.k2, r.leaf.turn), r.kind))
             .collect()))
+    }
+
+    /// The same agent probing `egdb` at every non-root search node (the
+    /// showcase agent; never used for research agents).
+    fn with_egdb(&self, egdb: &Egdb) -> PyResult<Agent> {
+        let AgentSpec::Search { eval, depth, max_seconds, .. } = &self.spec else {
+            return Err(PyValueError::new_err("only search agents can use a database"));
+        };
+        Ok(Agent { spec: AgentSpec::Search { eval: eval.clone(), depth: *depth,
+                                             max_seconds: *max_seconds,
+                                             egdb: Some(egdb.db.clone()) } })
+    }
+
+    /// Search `pos` for the showcase UI: `(move, score, depth, nodes,
+    /// db_hits)`, score from the mover's view of the last completed
+    /// iteration (0 and depth 0 for a forced move). Releases the GIL.
+    fn think(&self, py: Python<'_>, pos: PosTuple, history: Vec<u64>, seed: u64)
+             -> PyResult<(Option<MoveTuple>, f64, i32, u64, u64)> {
+        let pos = position(pos)?;
+        let AgentSpec::Search { eval, depth, max_seconds, egdb } = &self.spec else {
+            return Err(PyValueError::new_err("think needs a search agent"));
+        };
+        let (mv, score, reached, nodes, hits) = py.detach(|| {
+            let mut s = Searcher::new(eval.clone(), *depth, seed);
+            s.egdb = egdb.clone();
+            let mv = s.best_move(&pos, &history, *max_seconds);
+            (mv, s.last_score, s.last_depth, s.nodes, s.db_hits)
+        });
+        Ok((mv.as_ref().map(move_tuple), score, reached, nodes, hits))
     }
 
     /// Move chosen from `pos`; returns `(move, nodes, evaluations)`.
@@ -246,14 +275,14 @@ fn egdb_build(py: Python<'_>, dir: String, max_pieces: u32, threads: usize,
 /// Read-only endgame database probe.
 #[pyclass(module = "checkers_rs", frozen)]
 struct Egdb {
-    db: egdb::Db,
+    db: std::sync::Arc<egdb::Db>,
 }
 
 #[pymethods]
 impl Egdb {
     #[new]
     fn new(dir: String, max_pieces: u32) -> PyResult<Egdb> {
-        Ok(Egdb { db: egdb::Db::open(&dir, max_pieces).map_err(io_err)? })
+        Ok(Egdb { db: std::sync::Arc::new(egdb::Db::open(&dir, max_pieces).map_err(io_err)?) })
     }
 
     #[getter]

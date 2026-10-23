@@ -213,6 +213,13 @@ pub struct Db {
     tables: HashMap<Comp, Table>,
 }
 
+impl std::fmt::Debug for Db {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Db({:?}, <= {} pieces, {} tables)", self.dir, self.max_pieces,
+               self.tables.len())
+    }
+}
+
 fn table_path(dir: &Path, comp: Comp) -> PathBuf {
     dir.join(comp.pieces().to_string()).join(format!("{}.egdb", comp.name()))
 }

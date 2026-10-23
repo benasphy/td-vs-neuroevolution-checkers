@@ -242,3 +242,14 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
   depth slopes, Bradley-Terry with opening bootstrap, endgame) with
   `tests/test_main_analysis.py`. Deviation 1 logged in PREREGISTRATION.md
   (smoke run touched test ballots with throwaway nets; deleted unread; guard fixed).
+- 2026-10-23: **Showcase agent + play app** (in person on this laptop):
+  `python3 play.py` opens http://127.0.0.1:5050 (levels easy / medium / hard
+  1 s / master 5 s; `--network <run dir>` swaps in a trained champion).
+  Engine: `Agent.with_egdb(db)` probes the 6-piece DB inside search; when the
+  root itself is in the DB only result-changing moves are cut and the rest
+  are searched on (progress heuristic + half-move clock), so wins are
+  converted under the 40-move/repetition rules. Checks: 6-piece error 0.000
+  with DB (0.060 without); 40/40 random DB-won 4-6 piece positions converted
+  vs expert-d6 (9/40 before the fix). Research agents unchanged: identical
+  moves and node counts before/after (material, expert, TD-Leaf net).
+  Games saved to `runs/human_games/` (not in git).
