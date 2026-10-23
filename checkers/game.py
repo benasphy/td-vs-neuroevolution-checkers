@@ -45,10 +45,32 @@ class CheckersGame:
     # -- state ----------------------------------------------------------------
 
     def reset(self, initial_pos: Position | None = None, initial_moves=None):
-        self.position = initial_pos if initial_pos is not None else Position.initial()
-        self.hash_history = [self.position.hash]
-        self._hash_counts = {self.position.hash: 1}
-        self.move_history = list(initial_moves) if initial_moves is not None else []
+        moves = list(initial_moves) if initial_moves is not None else []
+        if moves:
+            replay = Position.initial()
+            positions = [replay]
+            for move in moves:
+                if move not in replay.legal_moves():
+                    raise ValueError("initial_moves contains an illegal move")
+                replay = replay.apply(move)
+                positions.append(replay)
+            if initial_pos is not None:
+                expected = (initial_pos.m1, initial_pos.k1, initial_pos.m2,
+                            initial_pos.k2, initial_pos.turn, initial_pos.hmc,
+                            initial_pos.hash)
+                actual = (replay.m1, replay.k1, replay.m2, replay.k2,
+                          replay.turn, replay.hmc, replay.hash)
+                if actual != expected:
+                    raise ValueError("initial_moves do not produce initial_pos")
+            self.position = initial_pos if initial_pos is not None else replay
+            self.hash_history = [position.hash for position in positions]
+        else:
+            self.position = initial_pos if initial_pos is not None else Position.initial()
+            self.hash_history = [self.position.hash]
+        self._hash_counts = {}
+        for position_hash in self.hash_history:
+            self._hash_counts[position_hash] = self._hash_counts.get(position_hash, 0) + 1
+        self.move_history = moves
 
     @property
     def current_player(self) -> int:
@@ -115,19 +137,21 @@ class CheckersGame:
         return self._hash_counts.get(self.position.hash, 0) >= 3
 
     def is_game_over(self) -> bool:
-        if self._is_drawn():
+        if not self.position.legal_moves():
             return True
-        return not self.position.legal_moves()
+        return self._is_drawn()
 
     def get_winner(self):
         """1 / 2 for a win, 0 for a draw, None if the game is not over."""
-        if self._is_drawn():
-            return 0
         if not self.position.legal_moves():
             return 2 if self.position.turn == 1 else 1
+        if self._is_drawn():
+            return 0
         return None
 
     def draw_reason(self):
+        if not self.position.legal_moves():
+            return None
         if self.position.hmc >= MAX_HMC_PLIES:
             return "40-move rule"
         if self._hash_counts.get(self.position.hash, 0) >= 3:

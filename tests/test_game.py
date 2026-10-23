@@ -1,5 +1,7 @@
 """Tests for the CheckersGame wrapper: draw rules, termination, legacy API."""
 
+import pytest
+
 from checkers.bitboard import Position, rc_to_sq
 from checkers.game import CheckersGame, MAX_HMC_PLIES
 
@@ -70,6 +72,29 @@ def test_forty_move_rule():
     assert game.is_game_over()
     assert game.get_winner() == 0
     assert game.draw_reason() == "40-move rule"
+
+
+def test_no_move_loss_precedes_draw_counter():
+    game = CheckersGame()
+    _set_position(game, m1=1 << sq(7, 0),
+                  m2=(1 << sq(6, 1)) | (1 << sq(5, 2)), turn=1,
+                  hmc=MAX_HMC_PLIES)
+    assert game.is_game_over()
+    assert game.get_winner() == 2
+    assert game.draw_reason() is None
+
+
+def test_opening_history_is_reconstructed_and_validated():
+    from ai.openings import get_validation_openings
+
+    opening = get_validation_openings(1)[0]
+    game = CheckersGame(opening.position, opening.move_history)
+    assert len(game.hash_history) == len(opening.move_history) + 1
+    assert game.hash_history[0] == Position.initial().hash
+    assert game.hash_history[-1] == opening.position.hash
+
+    with pytest.raises(ValueError, match="do not produce"):
+        CheckersGame(Position.initial(), opening.move_history)
 
 
 def test_legacy_move_tuple_roundtrip():

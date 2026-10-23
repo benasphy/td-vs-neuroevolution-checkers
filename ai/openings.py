@@ -1,13 +1,13 @@
-"""Versioned, disjoint opening suites for training, validation, and testing.
+"""Versioned, disjoint opening suites for the research protocol.
 
 Provides deterministic, reproducible opening positions for paired matches:
 - Training openings (32 four-ply positions): fitness and HOF games.
 - Calibration openings (32 disjoint four-ply positions): reference ladder only.
-- Validation openings (16 two-ply positions): progress and champion selection.
-- Test openings (32 two-ply positions): strictly held out for final evaluation.
+- Validation openings (32 disjoint four-ply positions): champion selection.
+- Test openings (32 disjoint four-ply positions): one final evaluation only.
 
-All positions are generated deterministically from legal 2-ply and 4-ply sequences,
-ensuring symmetry and zero data leakage.
+Version 4 deliberately excludes every position used by the previous v3 suites,
+including all two-ply positions exposed by historical test artifacts.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from checkers.bitboard import Position, Move
 
-OPENING_SUITE_VERSION = "american-checkers-split-v3"
+OPENING_SUITE_VERSION = "american-checkers-split-v4-fresh"
 
 
 @dataclass(frozen=True)
@@ -50,8 +50,12 @@ def _generate_all_2ply_openings() -> list[tuple[str, tuple[Move, ...], Position]
     return openings
 
 
-def _generate_4ply_openings(count: int = 32) -> tuple[list[Opening], list[Opening]]:
-    """Return interleaved, disjoint training and ladder-calibration suites."""
+def _position_key(position: Position) -> tuple[int, int, int, int, int, int]:
+    return (position.m1, position.k1, position.m2, position.k2,
+            position.turn, position.hmc)
+
+
+def _generate_all_4ply_openings():
     candidates = []
     seen = set()
     for prefix, history, pos in _generate_all_2ply_openings():
@@ -59,52 +63,44 @@ def _generate_4ply_openings(count: int = 32) -> tuple[list[Opening], list[Openin
             p3 = pos.apply(m3)
             for m4 in sorted(p3.legal_moves(), key=lambda m: (m.fr, m.to, m.cap)):
                 p4 = p3.apply(m4)
-                key = (p4.m1, p4.k1, p4.m2, p4.k2, p4.turn, p4.hmc)
+                key = _position_key(p4)
                 if key in seen or not p4.legal_moves():
                     continue
                 seen.add(key)
                 name = f"{prefix}/{m3.fr}-{m3.to}/{m4.fr}-{m4.to}"
                 candidates.append((name, history + (m3, m4), p4))
-    if len(candidates) < 2 * count:
-        raise RuntimeError("Not enough distinct four-ply openings")
-    train_indices = [2 * i * len(candidates) // (2 * count)
-                     for i in range(count)]
-    calibration_indices = [(2 * i + 1) * len(candidates) // (2 * count)
-                           for i in range(count)]
-
-    def build(prefix: str, indices: list[int]) -> list[Opening]:
-        return [Opening(f"{prefix}_{n:02d}", candidates[i][0],
-                        candidates[i][2], candidates[i][1])
-                for n, i in enumerate(indices)]
-
-    return build("train", train_indices), build("cal", calibration_indices)
+    return candidates
 
 
 def _build_suites() -> tuple[list[Opening], list[Opening], list[Opening],
                              list[Opening]]:
     all_2ply = _generate_all_2ply_openings()
-    # 49 total 2-ply positions.
-    # We assign:
-    # - 16 positions to Validation (indices 0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45)
-    # - 32 positions to Test (all remaining indices up to 48)
+    candidates = _generate_all_4ply_openings()
 
-    val_indices = set(range(0, 48, 3))  # 16 items
-    test_indices = set(range(48)) - val_indices  # 32 items
+    # Reserve all historical v3 positions. v3 used every two-ply candidate and
+    # 64 stratified four-ply positions split between training and calibration.
+    reserved = {_position_key(position) for _, _, position in all_2ply}
+    old_count = 32
+    old_indices = [2 * i * len(candidates) // (2 * old_count)
+                   for i in range(old_count)]
+    old_indices += [(2 * i + 1) * len(candidates) // (2 * old_count)
+                    for i in range(old_count)]
+    reserved.update(_position_key(candidates[index][2]) for index in old_indices)
 
-    val_list = []
-    for idx in sorted(val_indices):
-        name, history, pos = all_2ply[idx]
-        oid = f"val_{len(val_list):02d}"
-        val_list.append(Opening(id=oid, name=name, position=pos, move_history=history))
+    fresh = [candidate for candidate in candidates
+             if _position_key(candidate[2]) not in reserved]
+    total = 4 * 32
+    if len(fresh) < total:
+        raise RuntimeError("Not enough fresh four-ply openings")
+    selected = [fresh[index * len(fresh) // total] for index in range(total)]
 
-    test_list = []
-    for idx in sorted(test_indices):
-        name, history, pos = all_2ply[idx]
-        oid = f"test_{len(test_list):02d}"
-        test_list.append(Opening(id=oid, name=name, position=pos, move_history=history))
+    def build(prefix: str, slot: int) -> list[Opening]:
+        suite = selected[slot::4]
+        return [Opening(f"{prefix}_{index:02d}", name, position, history)
+                for index, (name, history, position) in enumerate(suite)]
 
-    training, calibration = _generate_4ply_openings()
-    return training, calibration, val_list, test_list
+    return (build("train", 0), build("cal", 1),
+            build("val", 2), build("test", 3))
 
 
 _TRAIN_OPENINGS, _CALIBRATION_OPENINGS, _VAL_OPENINGS, _TEST_OPENINGS = _build_suites()
@@ -133,7 +129,7 @@ def get_calibration_openings(count: int | None = None) -> list[Opening]:
 
 
 def get_validation_openings(count: int | None = None) -> list[Opening]:
-    """Return frozen validation openings (up to 16 positions)."""
+    """Return frozen development/champion-selection openings (up to 32)."""
     return _take(_VAL_OPENINGS, count, "validation")
 
 

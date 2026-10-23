@@ -24,11 +24,12 @@ from functools import lru_cache
 from pathlib import Path
 
 from checkers.game import CheckersGame
-from ai.ladder import BENCHMARK_EVAL_VERSION, make_agent
+from ai.ladder import BENCHMARK_EVAL_VERSION, load_neat_config, make_agent
+from ai.value_net import phenotype_complexity
 
 DEFAULT_MAX_PLIES = 150
 ADJUDICATE_MATERIAL = 300  # centipawns (3 men)
-EVALUATION_PROTOCOL_VERSION = "paired-strict-v2"
+EVALUATION_PROTOCOL_VERSION = "paired-strict-v3"
 
 
 @dataclass(frozen=True)
@@ -54,14 +55,15 @@ def _config_descriptor(config_path: str) -> dict:
 def _agent_descriptor(spec: tuple) -> dict:
     if spec[0] == "neat":
         genome = pickle.loads(spec[1])
-        active_connections = sum(gene.enabled for gene in genome.connections.values())
-        nodes = len(genome.nodes)
+        active = phenotype_complexity(genome, load_neat_config(spec[2]))
         return {"kind": "neat", "genome_sha256": hashlib.sha256(spec[1]).hexdigest(),
                 "config": _config_descriptor(spec[2]), "depth": spec[3],
-                "nodes": nodes, "active_connections": active_connections,
+                "phenotype_version": active["phenotype_version"],
+                "nodes": active["nodes"],
+                "active_connections": active["connections"],
                 "connection_genes": len(genome.connections),
-                "active_parameters": nodes + active_connections,
-                "mutable_parameters": nodes + len(genome.connections)}
+                "active_parameters": active["parameters"],
+                "mutable_parameters": len(genome.nodes) + len(genome.connections)}
     if spec[0] == "material":
         search_path = Path(__file__).with_name("search.py")
         return {"kind": "benchmark", "depth": spec[1],
@@ -99,7 +101,7 @@ def play_game(agent_p1, agent_p2, max_plies: int = DEFAULT_MAX_PLIES,
         agent = agent_p1 if game.current_player == 1 else agent_p2
         mv = agent.select(game)
         if mv is None:
-            break
+            raise RuntimeError("Agent returned no move in a non-terminal position")
         game.make_engine_move(mv)
         plies += 1
 
@@ -159,12 +161,12 @@ def pair_tasks(spec_a, spec_b, games: int, base_seed: int,
         if g % 2 == 0:
             tasks.append(MatchTask(
                 spec_a, spec_b, seed, max_plies,
-                {"a_is_p1": True, **(meta or {})}, opening_plies,
+                {**(meta or {}), "a_is_p1": True}, opening_plies,
                 adjudicate=adjudicate))
         else:
             tasks.append(MatchTask(
                 spec_b, spec_a, seed, max_plies,
-                {"a_is_p1": False, **(meta or {})}, opening_plies,
+                {**(meta or {}), "a_is_p1": False}, opening_plies,
                 adjudicate=adjudicate))
     return tasks
 
@@ -178,16 +180,17 @@ def pair_opening_tasks(spec_a, spec_b, openings, base_seed: int,
         seed = (base_seed * 1_000_003 + i) & 0x7FFFFFFF
         from ai.openings import OPENING_SUITE_VERSION
         op_meta = {"opening_id": op.id, "opening_name": op.name,
-                   "opening_suite": OPENING_SUITE_VERSION, **(meta or {})}
+                   "opening_suite": getattr(op, "suite", OPENING_SUITE_VERSION),
+                   **(meta or {})}
         # Game 1: A is player 1
         tasks.append(MatchTask(
             spec_a, spec_b, seed, max_plies,
-            {"a_is_p1": True, **op_meta}, initial_pos=op.position,
+            {**op_meta, "a_is_p1": True}, initial_pos=op.position,
             initial_moves=op.move_history, adjudicate=adjudicate))
         # Game 2: B is player 1 (A is player 2)
         tasks.append(MatchTask(
             spec_b, spec_a, seed, max_plies,
-            {"a_is_p1": False, **op_meta}, initial_pos=op.position,
+            {**op_meta, "a_is_p1": False}, initial_pos=op.position,
             initial_moves=op.move_history, adjudicate=adjudicate))
     return tasks
 
@@ -204,10 +207,13 @@ def append_raw_records(records: list[dict], filepath: str):
         os.fsync(f.fileno())
 
 
-def run_tasks(tasks, executor=None, chunksize: int = 1):
+def run_tasks(tasks, executor=None, chunksize: int = 1, play_fn=None):
+    """Play tasks serially or on ``executor``; ``play_fn`` defaults to
+    ``play_task`` (``ai.rust_backend.play_task_rust`` uses the Rust engine)."""
+    play_fn = play_fn or play_task
     if executor is None:
-        return [play_task(t) for t in tasks]
-    return list(executor.map(play_task, tasks, chunksize=chunksize))
+        return [play_fn(t) for t in tasks]
+    return list(executor.map(play_fn, tasks, chunksize=chunksize))
 
 
 def score_for_a(records) -> tuple[float, float]:

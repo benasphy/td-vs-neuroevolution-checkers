@@ -1,10 +1,10 @@
-"""Crash-safe persistence (power-outage-proof file writes).
+"""Crash-safe persistence for experiment artifacts.
 
 Every write goes to a temp file in the same directory, is fsync'd, and is
 then atomically renamed over the target (``os.replace`` is atomic on POSIX
 and Windows). A power cut can therefore never leave a half-written
-checkpoint, hall of fame, genome, or calibration file on disk: you keep
-either the old file or the new one, never a corrupt one.
+checkpoint, hall of fame, genome, or calibration file on disk. The containing
+directory is fsync'd after replacement so the rename itself is durable.
 """
 
 from __future__ import annotations
@@ -27,6 +27,11 @@ def _atomic_write(path: str, write_fn) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
+        dir_fd = os.open(dir_, os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -50,6 +55,10 @@ def atomic_pickle_dump_gzip(obj, path: str, compresslevel: int = 5) -> None:
     _atomic_write(path, write)
 
 
+def atomic_text_dump(text: str, path: str) -> None:
+    _atomic_write(path, lambda f: f.write(text.encode()))
+
+
 def atomic_json_dump(obj, path: str) -> None:
     _atomic_write(path, lambda f: f.write(json.dumps(obj, indent=2).encode()))
 
@@ -58,8 +67,8 @@ def atomic_text_dump(text: str, path: str) -> None:
     _atomic_write(path, lambda f: f.write(text.encode("utf-8")))
 
 
-def atomic_directory_dump(files: dict[str, str], path: str) -> None:
-    """Commit a group of UTF-8 files as one immutable directory."""
+def atomic_directory_dump(files: dict[str, str | bytes], path: str) -> None:
+    """Commit a group of text/binary files as one immutable directory."""
     parent = os.path.dirname(os.path.abspath(path))
     os.makedirs(parent, exist_ok=True)
     if os.path.exists(path):
@@ -71,11 +80,18 @@ def atomic_directory_dump(files: dict[str, str], path: str) -> None:
                 raise ValueError(f"Unsafe bundle path: {name}")
             target = os.path.join(tmp, name)
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            with open(target, "w", encoding="utf-8", newline="") as f:
+            binary = isinstance(text, bytes)
+            kwargs = {} if binary else {"encoding": "utf-8", "newline": ""}
+            with open(target, "wb" if binary else "w", **kwargs) as f:
                 f.write(text)
                 f.flush()
                 os.fsync(f.fileno())
         os.replace(tmp, path)
+        dir_fd = os.open(parent, os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
     except BaseException:
         shutil.rmtree(tmp, ignore_errors=True)
         raise

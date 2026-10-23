@@ -16,6 +16,7 @@ from ai.features import encode
 
 VALUE_SCALE = 600.0
 _CACHE_MAX = 400_000
+PHENOTYPE_VERSION = "reachable-feed-forward-v1"
 
 
 class FastFeedForwardNetwork:
@@ -27,13 +28,17 @@ class FastFeedForwardNetwork:
     3. Disconnected outputs retain neat-python's initial value of zero.
     4. Configured activation and aggregation functions are preserved.
     """
-    __slots__ = ("num_inputs", "output_idx", "eval_steps", "size")
+    __slots__ = ("num_inputs", "output_idx", "eval_steps", "size",
+                 "active_nodes", "active_connections")
 
-    def __init__(self, num_inputs: int, output_idx: int, eval_steps: list, size: int):
+    def __init__(self, num_inputs: int, output_idx: int, eval_steps: list,
+                 size: int, active_nodes: int, active_connections: int):
         self.num_inputs = num_inputs
         self.output_idx = output_idx
         self.eval_steps = eval_steps
         self.size = size
+        self.active_nodes = active_nodes
+        self.active_connections = active_connections
 
     @classmethod
     def create(cls, genome, config) -> FastFeedForwardNetwork:
@@ -106,7 +111,10 @@ class FastFeedForwardNetwork:
                                node_data.bias, node_data.response, indexed_inputs))
 
         out_idx = node_to_idx[output_key]
-        return cls(len(input_keys), out_idx, eval_steps, len(all_nodes))
+        active_non_inputs = active_nodes - set(input_keys)
+        active_connection_count = sum(len(edges) for edges in incoming.values())
+        return cls(len(input_keys), out_idx, eval_steps, len(all_nodes),
+                   len(active_non_inputs), active_connection_count)
 
     def activate(self, inputs: list[float]) -> list[float]:
         if len(inputs) != self.num_inputs:
@@ -118,6 +126,17 @@ class FastFeedForwardNetwork:
             weighted_inputs = [vals[src] * weight for src, weight in in_edges]
             vals[target] = act_func(bias + resp * agg_func(weighted_inputs))
         return [vals[self.output_idx]]
+
+
+def phenotype_complexity(genome, config) -> dict[str, int | str]:
+    """Count parameters actually evaluated by the versioned phenotype."""
+    network = FastFeedForwardNetwork.create(genome, config)
+    return {
+        "phenotype_version": PHENOTYPE_VERSION,
+        "nodes": network.active_nodes,
+        "connections": network.active_connections,
+        "parameters": network.active_nodes + network.active_connections,
+    }
 
 
 class ValueNetwork:

@@ -2,12 +2,13 @@
 using frozen calibration openings and report W/D/L per pair plus fitted Elo.
 A healthy ladder must be monotonic in search depth (d1 < d2 < d4).
 
-Usage: python experiments/diagnose_ladder.py --games 32
+Usage: python experiments/diagnose_ladder.py --games 64 --min-gap 0
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import random
 import sys
@@ -16,11 +17,11 @@ from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from ai.arena import pair_opening_tasks, run_tasks
 from ai.elo import fit_elo
 from ai.openings import OPENING_SUITE_VERSION, get_calibration_openings
 from ai.persist import atomic_json_dump
-from ai.train_path_a import require_monotonic_ladder
+from ai.train_path_a import (LADDER_CACHE_PATH, calibrate_ladder,
+                             require_monotonic_ladder)
 
 RUNGS = [("random", ("random",)), ("material-d1", ("material", 1)),
          ("material-d2", ("material", 2)), ("material-d4", ("material", 4))]
@@ -48,16 +49,18 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--games", type=int, default=64,
                    help="games per pair (must be an even number between 2 and 64; "
-                        "the validation suite has 16 openings, so games=32 plays "
-                        "each once per color and games=64 plays each twice per color)")
+                        "the calibration suite has 32 openings, so games=64 plays "
+                        "every opening once per color)")
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--workers", type=int, default=None)
     p.add_argument("--min-gap", type=float,
                    help="optional preregistered engineering Elo-gap check")
     p.add_argument("--require-confidence", action="store_true",
                    help="fail unless paired-opening 95%% CIs favor d2 over d1 and d4 over d2")
-    p.add_argument("--out", default=os.path.join("runs", "evaluation", "ladder_diagnosis_v3.json"),
+    p.add_argument("--out", default=os.path.join("runs", "evaluation", "ladder_diagnosis_v5.json"),
                    help="path to save diagnosis artifact")
+    p.add_argument("--calibration-cache", default=LADDER_CACHE_PATH,
+                   help="shared provenance-bearing calibration cache")
     p.add_argument("--max-plies", type=int, default=150)
     args = p.parse_args(argv)
 
@@ -65,23 +68,17 @@ def main(argv=None):
         p.error("games must be an even number from 2 to 64")
 
     openings = get_calibration_openings(args.games // 2)
-    tasks = []
-    for i, (na, sa) in enumerate(RUNGS):
-        for j, (nb, sb) in enumerate(RUNGS):
-            if i < j:
-                tasks += pair_opening_tasks(
-                    sa, sb, openings,
-                    base_seed=args.seed + 97 * i + j,
-                    max_plies=args.max_plies,
-                    adjudicate=False,
-                    meta={"pair": (na, nb), "purpose": "ladder_diagnosis"})
     pair_count = len(RUNGS) * (len(RUNGS) - 1) // 2
     expected_games = pair_count * args.games
-    if len(tasks) != expected_games:
-        raise RuntimeError(f"Scheduled {len(tasks)} games; expected {expected_games}")
 
     with ProcessPoolExecutor(max_workers=args.workers) as ex:
-        records = run_tasks(tasks, ex, chunksize=2)
+        ratings = calibrate_ladder(
+            ex, args.calibration_cache, seed=args.seed,
+            games_per_pair=args.games, max_plies=args.max_plies)
+    with open(args.calibration_cache, encoding="utf-8") as file:
+        records = json.load(file)["games"]
+    if len(records) != expected_games:
+        raise RuntimeError(f"Recorded {len(records)} games; expected {expected_games}")
 
     stats = defaultdict(lambda: [0, 0, 0])  # pair -> [W_a, D, L_a]
     plies = defaultdict(list)
@@ -120,7 +117,9 @@ def main(argv=None):
               f"{score:>7.3f} [{ci[0]:.3f}, {ci[1]:.3f}] "
               f"{sum(plies[(na, nb)]) / n:>6.1f}")
 
-    ratings = fit_elo(games, anchor="random", anchor_rating=0.0)
+    diagnosed_ratings = fit_elo(games, anchor="random", anchor_rating=0.0)
+    if any(abs(diagnosed_ratings[name] - ratings[name]) > 1e-9 for name, _ in RUNGS):
+        raise RuntimeError("Calibration cache ratings do not reconcile with raw games")
     print("\nFitted Elo (random=0):")
     for name, _ in RUNGS:
         print(f"  {name:<12} {ratings.get(name, float('nan')):>7.0f}")
@@ -153,7 +152,7 @@ def main(argv=None):
 
     if args.out:
         payload = {
-            "version": "ladder-diagnosis-v3",
+            "version": "ladder-diagnosis-v4",
             "opening_suite": OPENING_SUITE_VERSION,
             "seed": args.seed,
             "games_per_pair": args.games,

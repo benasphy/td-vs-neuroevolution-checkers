@@ -1,18 +1,16 @@
-"""Final head-to-head evaluation at a COMMON deep search depth.
+"""Secondary ladder diagnostic on development openings at a common depth.
 
-For every condition x seed cell of an RQ, loads the best-EVER measured
-genome (best_ever_genome.pkl, falling back to best_value_genome.pkl) and
-measures its performance Elo vs the calibrated ladder at one shared depth
-(default 8). This is the number that goes in the paper's results table:
-for RQ2 it removes the confound that deeper-trained agents also probe at
-deeper depth during training.
+This legacy utility does not implement the paper's primary endpoint. Use
+``experiments/direct_eval.py`` for seed-matched condition-vs-condition play.
+This script is restricted to validation openings so it cannot consume the
+fresh held-out test partition.
 
-Writes paper/figures/<rq>_final_eval.csv:
+Writes paper/figures/<rq>_ladder_eval.csv:
   condition, seed, eval_depth, games_per_rung, total_games, wins, draws, losses,
   score, draw_rate, elo
 
 Usage:
-  python experiments/final_eval.py --rq rq1_topo --depth 8 --games 32
+  python experiments/final_eval.py --rq rq1_topo --depth 6 --games 32
 """
 
 from __future__ import annotations
@@ -20,7 +18,6 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
-import math
 import os
 import pickle
 import sys
@@ -28,43 +25,26 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from experiments.analysis_stats import student_t_half_width
 
 from ai.arena import append_raw_records, pair_opening_tasks, run_tasks, score_for_a
 from ai.ladder import LADDER, neat_spec
-from ai.openings import get_test_openings
+from ai.openings import get_validation_openings
 from ai.persist import atomic_json_dump
 from ai.train_path_a import (LADDER_CACHE_PATH, PROBE_RUNGS, calibrate_ladder,
                              performance_rating)
 from experiments.run_experiment import (CONDITIONS, DEFAULT_RUN_ROOT,
                                          load_protocol_manifest,
                                          validate_cell_manifest,
+                                         validate_frozen_source,
                                          validate_run_complete)
 
 FIG_DIR = os.path.join("paper", "figures")
 
 
-def student_t_ci95(vals: list[float]) -> float:
+def student_t_ci95(vals: list[float]) -> float | None:
     """Compute 95% confidence interval using Student's t-distribution."""
-    n = len(vals)
-    if n < 2:
-        return 0.0
-    m = sum(vals) / n
-    var = sum((v - m) ** 2 for v in vals) / (n - 1)
-    se = math.sqrt(var / n)
-    t_table = {
-        1: 12.706,
-        2: 4.303,
-        3: 3.182,
-        4: 2.776,
-        5: 2.571,
-        6: 2.447,
-        7: 2.365,
-        8: 2.306,
-        9: 2.262,
-    }
-    df = n - 1
-    t_crit = t_table.get(df, 1.96 + (2.262 - 1.96) * 9.0 / max(df, 9))
-    return t_crit * se
+    return student_t_half_width(vals)
 
 
 def main(argv=None):
@@ -82,7 +62,7 @@ def main(argv=None):
     p.add_argument("--allow-unmanifested", action="store_true",
                    help="allow evaluation of cells without protocol manifest")
     p.add_argument("--overwrite", action="store_true",
-                   help="explicitly replace an existing held-out evaluation")
+                   help="explicitly replace an existing development diagnostic")
     args = p.parse_args(argv)
 
     if args.games <= 0 or args.games > 64 or args.games % 2:
@@ -90,7 +70,7 @@ def main(argv=None):
 
     # If run_root does not contain rq, check fallback
     run_dir = os.path.join(args.run_root, args.rq)
-    if not os.path.isdir(run_dir) and os.path.isdir(os.path.join("runs", args.rq)):
+    if args.allow_unmanifested and not os.path.isdir(run_dir) and os.path.isdir(os.path.join("runs", args.rq)):
         run_dir = os.path.join("runs", args.rq)
         run_root = "runs"
     else:
@@ -101,6 +81,7 @@ def main(argv=None):
     manifest_file = os.path.join(run_dir, "protocol_manifest.json")
     if os.path.exists(manifest_file):
         protocol_manifest = load_protocol_manifest(run_root, args.rq)
+        validate_frozen_source(protocol_manifest)
         expected_cells = {
             c["directory"]: c for c in protocol_manifest.get("cells", [])
         }
@@ -127,16 +108,16 @@ def main(argv=None):
             if current_hash != expected["config_sha256"]:
                 p.error(f"Current config differs from frozen protocol for {cell}")
         if incomplete:
-            p.error("Refusing held-out evaluation; incomplete cells: " +
+            p.error("Refusing ladder evaluation; incomplete cells: " +
                     ", ".join(sorted(incomplete)))
 
     os.makedirs(FIG_DIR, exist_ok=True)
-    raw_out = os.path.join(FIG_DIR, f"{args.rq}_final_eval_games.jsonl")
-    out = os.path.join(FIG_DIR, f"{args.rq}_final_eval.csv")
+    raw_out = os.path.join(FIG_DIR, f"{args.rq}_ladder_eval_games.jsonl")
+    out = os.path.join(FIG_DIR, f"{args.rq}_ladder_eval.csv")
     if not args.overwrite and (os.path.exists(raw_out) or os.path.exists(out)):
-        raise SystemExit(f"Held-out evaluation already exists at {out}; use --overwrite explicitly")
+        raise SystemExit(f"Development ladder evaluation already exists at {out}; use --overwrite explicitly")
 
-    test_openings = get_test_openings(args.games // 2)
+    development_openings = get_validation_openings(args.games // 2)
     all_eval_records = []
 
     with ProcessPoolExecutor(max_workers=args.workers) as executor:
@@ -180,7 +161,7 @@ def main(argv=None):
 
                 for i, rname in enumerate(PROBE_RUNGS):
                     tasks = pair_opening_tasks(
-                        spec, rung_specs[rname], test_openings,
+                        spec, rung_specs[rname], development_openings,
                         base_seed=seed * 1000 + 31 * i,
                         adjudicate=False,
                         meta={"rung": rname, "cond": cond, "seed": seed, "rq": args.rq})
@@ -206,7 +187,7 @@ def main(argv=None):
 
                 print(f"  {cell}: Elo {elo:.0f} (W:{total_wins} D:{total_draws} L:{total_losses}, "
                       f"score:{score_rate:.3f}, draw_rate:{draw_rate:.3f}) at depth {args.depth}")
-                rows.append((cond, seed, args.depth, len(test_openings) * 2, total_games,
+                rows.append((cond, seed, args.depth, len(development_openings) * 2, total_games,
                              total_wins, total_draws, total_losses, f"{total_score:.1f}",
                              f"{draw_rate:.3f}", f"{elo:.0f}"))
 
@@ -236,7 +217,8 @@ def main(argv=None):
     for cond, vals in sorted(by_cond.items()):
         m = sum(vals) / len(vals)
         ci = student_t_ci95(vals)
-        print(f"  {cond:16s}: {m:7.1f} +/- {ci:5.1f}   "
+        interval = f"{ci:5.1f}" if ci is not None else "unavailable"
+        print(f"  {cond:16s}: {m:7.1f} +/- {interval}   "
               f"(n={len(vals)}, seeds: {[round(v) for v in vals]})")
 
 

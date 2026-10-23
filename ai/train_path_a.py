@@ -41,20 +41,24 @@ from ai.arena import (EVALUATION_PROTOCOL_VERSION, append_raw_records,
 from ai.elo import (DEFAULT_PRIOR_GAMES, RATING_MODEL_VERSION, expected,
                     fit_elo)
 from ai.ladder import (BENCHMARK_EVAL_VERSION, LADDER, load_neat_config,
-                       neat_spec)
+                       genome_bytes, neat_spec)
 from ai.openings import (OPENING_SUITE_VERSION, get_calibration_openings,
                          get_training_openings, get_validation_openings)
 from ai.persist import atomic_json_dump, atomic_pickle_dump, atomic_pickle_dump_gzip
+from ai.value_net import PHENOTYPE_VERSION, phenotype_complexity
 
 HOF_MAX = 12
 GATE_GAMES = 12
 GATE_THRESHOLD = 0.55
 PROBE_RUNGS = ["random", "material-d1", "material-d2", "material-d4"]
-CHECKPOINT_SCHEMA = 2
-RESEARCH_PROTOCOL_VERSION = "corrected-pilot-v2"
-LADDER_CALIBRATION_VERSION = "calibration-paired-strict-v3"
-LADDER_CACHE_PATH = os.path.join(
-    "runs", "evaluation", "ladder_calibration_paired_strict_v3.json")
+CHECKPOINT_SCHEMA = 3
+RESEARCH_PROTOCOL_VERSION = "corrected-rq1-v4"
+LADDER_CALIBRATION_VERSION = "calibration-paired-strict-v5"
+HOF_RETENTION_POLICY = "fixed-anchor-fifo-v1"
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+LADDER_CACHE_PATH = str(
+    _PROJECT_ROOT / "runs" / "evaluation" /
+    "ladder_calibration_paired_strict_v5.json")
 
 
 # ---------------------------------------------------------------------------
@@ -85,6 +89,7 @@ def ladder_calibration_manifest(seed: int = 7, games_per_pair: int = 64,
         "rungs": [{"name": name, "spec": list(spec)} for name, spec in rungs],
         "benchmark_eval": BENCHMARK_EVAL_VERSION,
         "search_source_sha256": _file_sha256(Path(__file__).with_name("search.py")),
+        "evaluation_source_sha256": _evaluation_source_sha256(),
         "rating_model": RATING_MODEL_VERSION,
         "rating_prior_games": DEFAULT_PRIOR_GAMES,
     }
@@ -171,23 +176,60 @@ def _file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _source_descriptor() -> dict:
+    """Fingerprint all code and environment locks used by research runs."""
+    root = Path(__file__).resolve().parent.parent
+    paths = []
+    for directory_name in ("ai", "checkers"):
+        paths.extend(sorted((root / directory_name).glob("*.py")))
+    for name in ("requirements.txt", ".python-version"):
+        path = root / name
+        if path.exists():
+            paths.append(path)
+
+    files = {}
+    digest = hashlib.sha256()
+    for path in sorted(paths, key=lambda item: str(item.relative_to(root))):
+        relative = str(path.relative_to(root))
+        content = path.read_bytes()
+        files[relative] = hashlib.sha256(content).hexdigest()
+        digest.update(relative.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(content)
+    return {"sha256": digest.hexdigest(), "files": files}
+
+
+def _evaluation_source_sha256() -> str:
+    """Fingerprint only code that can change ladder games or calibration."""
+    root = Path(__file__).resolve().parent.parent
+    paths = [
+        root / "ai" / name for name in
+        ("arena.py", "elo.py", "ladder.py", "openings.py", "search.py",
+         "train_path_a.py", "value_net.py")
+    ]
+    paths.extend(sorted((root / "checkers").glob("*.py")))
+    digest = hashlib.sha256()
+    for path in sorted(paths, key=lambda item: str(item.relative_to(root))):
+        digest.update(str(path.relative_to(root)).encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def build_run_manifest(config_path: str, **parameters) -> dict:
     """Fingerprint every input that can change a resumed evolutionary run."""
-    root = Path(__file__).resolve().parent.parent
-    source = hashlib.sha256()
-    for directory in (root / "ai", root / "checkers"):
-        for path in sorted(directory.glob("*.py")):
-            source.update(str(path.relative_to(root)).encode())
-            source.update(b"\0")
-            source.update(path.read_bytes())
     config_file = Path(config_path).resolve()
+    source = _source_descriptor()
     return {
         "schema": CHECKPOINT_SCHEMA,
         "research_protocol": RESEARCH_PROTOCOL_VERSION,
         "opening_suite": OPENING_SUITE_VERSION,
+        "phenotype": PHENOTYPE_VERSION,
+        "hof_retention": HOF_RETENTION_POLICY,
         "config_name": config_file.name,
         "config_sha256": _file_sha256(config_file),
-        "source_sha256": source.hexdigest(),
+        "source_sha256": source["sha256"],
+        "source_files": source["files"],
         "python": platform.python_version(),
         "neat_python": importlib.metadata.version("neat-python"),
         "parameters": parameters,
@@ -217,20 +259,59 @@ def _restore_log_offsets(out_dir: str, offsets: dict[str, int]) -> None:
                 f.truncate(offset)
 
 
+def _restore_snapshot_artifacts(out_dir: str, state: dict,
+                                hall_of_fame: list[dict]) -> None:
+    """Make standalone artifacts agree with the restored checkpoint."""
+    atomic_pickle_dump(hall_of_fame, os.path.join(out_dir, "hof.pkl"))
+    artifacts = {
+        "best_value_genome.pkl": state.get("latest_best"),
+        "best_ever_genome.pkl": state.get("best_ever_elo_genome"),
+    }
+    for name, genome in artifacts.items():
+        path = os.path.join(out_dir, name)
+        if genome is None:
+            if os.path.exists(path):
+                os.remove(path)
+        else:
+            atomic_pickle_dump(genome, path)
+    completion = os.path.join(out_dir, "run_complete.json")
+    if os.path.exists(completion):
+        os.remove(completion)
+
+
 def _flush_and_fsync(file_obj) -> None:
     file_obj.flush()
     os.fsync(file_obj.fileno())
 
 
-def genome_complexity(genome) -> dict[str, int]:
-    active_connections = sum(1 for gene in genome.connections.values()
-                             if gene.enabled)
+def _write_completion(out_dir, manifest, completed_generations):
+    winner_path = Path(out_dir) / "best_value_genome.pkl"
+    atomic_json_dump({
+        "schema": 2,
+        "research_protocol": RESEARCH_PROTOCOL_VERSION,
+        "completed_generations": completed_generations,
+        "target_generations": manifest["parameters"]["target_generations"],
+        "winner_file": winner_path.name,
+        "winner_sha256": _file_sha256(winner_path),
+        "manifest_sha256": hashlib.sha256(
+            json.dumps(manifest, sort_keys=True).encode()).hexdigest(),
+    }, str(Path(out_dir) / "run_complete.json"))
+
+
+def genome_complexity(genome, config=None) -> dict[str, int]:
+    enabled_connections = sum(1 for gene in genome.connections.values()
+                              if gene.enabled)
     connection_genes = len(genome.connections)
-    nodes = len(genome.nodes)
-    return {"nodes": nodes, "connections": active_connections,
+    node_genes = len(genome.nodes)
+    active = (phenotype_complexity(genome, config) if config is not None else
+              {"nodes": node_genes, "connections": enabled_connections,
+               "parameters": node_genes + enabled_connections})
+    return {"nodes": active["nodes"], "connections": active["connections"],
+            "enabled_connection_genes": enabled_connections,
+            "node_genes": node_genes,
             "connection_genes": connection_genes,
-            "active_parameters": nodes + active_connections,
-            "parameters": nodes + connection_genes}
+            "active_parameters": active["parameters"],
+            "parameters": node_genes + connection_genes}
 
 
 def aggregate_fitness(records, genome_ids, mode: str = "strict"):
@@ -270,7 +351,7 @@ def pairwise_rank_reliability(first: dict, second: dict, genome_ids) -> float:
 
 
 def _genome_sha256(genome) -> str:
-    return hashlib.sha256(pickle.dumps(genome)).hexdigest()
+    return hashlib.sha256(genome_bytes(genome)).hexdigest()
 
 
 def _hof_entry(genome, generation: int, gate_score, fitness_mode: str,
@@ -282,6 +363,8 @@ def _hof_entry(genome, generation: int, gate_score, fitness_mode: str,
         "gate_score": gate_score,
         "fitness_mode": fitness_mode,
         "opening_suite": OPENING_SUITE_VERSION,
+        "phenotype": PHENOTYPE_VERSION,
+        "hof_retention": HOF_RETENTION_POLICY,
         "opponents": list(opponents),
     }
 
@@ -299,27 +382,10 @@ def _initial_hof_anchor(config_path: str, seed: int, fitness_mode: str) -> dict:
     return _hof_entry(genome, -1, "fixed_training_anchor", fitness_mode)
 
 
-def _connection_signature(entry: dict) -> frozenset:
-    return frozenset(key for key, gene in entry["genome"].connections.items()
-                     if gene.enabled)
-
-
-def _prune_redundant_hof_entry(hall_of_fame: list[dict]) -> None:
-    """Keep first/latest anchors and evict the least topologically distinct middle entry."""
-    candidates = range(1, len(hall_of_fame) - 1)
-    signatures = [_connection_signature(entry) for entry in hall_of_fame]
-
-    def min_distance(index):
-        distances = []
-        for other, signature in enumerate(signatures):
-            if other == index:
-                continue
-            union = signatures[index] | signature
-            overlap = len(signatures[index] & signature)
-            distances.append(1.0 - overlap / max(len(union), 1))
-        return min(distances)
-
-    hall_of_fame.pop(min(candidates, key=lambda index: (min_distance(index), index)))
+def _prune_oldest_hof_entry(hall_of_fame: list[dict]) -> None:
+    """Preserve the fixed anchor and evict the oldest admitted opponent."""
+    if len(hall_of_fame) > HOF_MAX:
+        hall_of_fame.pop(1)
 
 
 def _compute_totals(records) -> tuple[int, int, int]:
@@ -352,6 +418,10 @@ class AtomicCheckpointer(neat.Checkpointer):
         self.population_ref = population_ref
         self.manifest = manifest
         self.snapshot_fn = snapshot_fn
+        if self.generation_interval:
+            self.last_generation_checkpoint = (
+                population_ref.generation // self.generation_interval
+            ) * self.generation_interval - 1
 
     def save_checkpoint(self, config, population, species_set, generation):
         # end_generation runs after reproduction, so this population is generation + 1.
@@ -477,10 +547,11 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
                   fitness_mode: str = "strict", fitness_openings: int = 1,
                   candidate_top_k: int = 3, candidate_openings: int = 2,
                   parameter_budget: int | None = None,
-                  rank_reliability_threshold: float | None = None,
-                  ladder_min_gap: float | None = None,
-                  publish_web_genome: bool = False,
-                  enable_probes: bool = True):
+                   rank_reliability_threshold: float | None = None,
+                   ladder_min_gap: float | None = None,
+                   publish_web_genome: bool = False,
+                   enable_probes: bool = True,
+                   invocation_generation_limit: int | None = None):
     if generations <= 0 or peer_rounds <= 0 or probe_every <= 0:
         raise ValueError("generations, peer_rounds, and probe_every must be positive")
     if probe_games <= 0 or probe_games > 32 or probe_games % 2:
@@ -495,6 +566,8 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
         raise ValueError("candidate_top_k must be positive")
     if parameter_budget is not None and parameter_budget <= 0:
         raise ValueError("parameter_budget must be positive")
+    if invocation_generation_limit is not None and invocation_generation_limit <= 0:
+        raise ValueError("invocation_generation_limit must be positive")
 
     os.makedirs(out_dir, exist_ok=True)
     config = load_neat_config(config_path, fresh=True)
@@ -511,7 +584,7 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
         rank_reliability_threshold=rank_reliability_threshold,
         ladder_min_gap=ladder_min_gap, gate_games=GATE_GAMES,
         gate_threshold=GATE_THRESHOLD, enable_probes=enable_probes,
-        initial_hof_anchors=1,
+        publish_web_genome=publish_web_genome, initial_hof_anchors=1,
     )
     manifest_path = os.path.join(out_dir, "run_manifest.json")
 
@@ -538,13 +611,21 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
     cur_gen = getattr(pop, "generation", 0) or 0
     if resume and cur_gen >= generations:
         print(f"Population is already at generation {cur_gen} >= target {generations}. Nothing to run.")
-        best_path = os.path.join(out_dir, "best_value_genome.pkl")
-        if os.path.exists(best_path):
-            with open(best_path, "rb") as f:
-                return pickle.load(f)
-        return max(pop.population.values(), key=lambda g: getattr(g, "fitness", 0.0) or 0.0)
+        # A crash may occur after the final checkpoint but before completion was
+        # committed. Reconstruct from that checkpoint, not a stale standalone file.
+        _restore_snapshot_artifacts(out_dir, restored["state"], restored["hall_of_fame"])
+        winner = restored["state"]["best_ever"]
+        if winner is None:
+            raise ValueError("Completed checkpoint lacks the training winner")
+        atomic_pickle_dump(winner, os.path.join(out_dir, "best_value_genome.pkl"))
+        if publish_web_genome:
+            atomic_pickle_dump(winner, "best_value_genome.pkl")
+        _write_completion(out_dir, manifest, cur_gen)
+        return winner
 
     n_gens_to_run = (generations - cur_gen) if resume else generations
+    if invocation_generation_limit is not None:
+        n_gens_to_run = min(n_gens_to_run, invocation_generation_limit)
 
     executor = ProcessPoolExecutor(max_workers=workers)
     ladder_elo = {}
@@ -566,6 +647,8 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
     if not restored:
         atomic_pickle_dump(hall_of_fame, hof_path)
     if restored:
+        _restore_snapshot_artifacts(out_dir, state=restored["state"],
+                                    hall_of_fame=hall_of_fame)
         print(f"Loaded hall of fame with {len(hall_of_fame)} members.")
 
     metrics_path = os.path.join(out_dir, "training_metrics.csv")
@@ -592,6 +675,7 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
     state = restored["state"] if restored else {
         "best_ever": None,
         "best_ever_fitness": -1.0,
+        "best_ever_generation": None,
         "best_ever_elo": -9999.0,
         "best_ever_elo_genome": None,
         "latest_best": None,
@@ -614,6 +698,10 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
         filename_prefix=os.path.join(out_dir, "neat-checkpoint-"),
         population_ref=pop, manifest=manifest, snapshot_fn=checkpoint_snapshot)
     pop.add_reporter(checkpointer)
+    if not resume:
+        # A committed generation-zero snapshot makes every initialized run
+        # resumable, even if interrupted before the first periodic checkpoint.
+        checkpointer._save(pop.config, pop.population, pop.species, pop.generation)
 
     def eval_genomes(genomes, cfg):
         gen = pop.generation
@@ -622,7 +710,7 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
 
         gids = [gid for gid, _ in genomes]
         genome_by_id = dict(genomes)
-        complexities = {gid: genome_complexity(genome)
+        complexities = {gid: genome_complexity(genome, cfg)
                         for gid, genome in genomes}
         eligible = [gid for gid in gids if parameter_budget is None or
                     complexities[gid]["parameters"] <= parameter_budget]
@@ -671,7 +759,7 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
                 key=lambda gid: (candidate_scores[gid],
                                  genome_by_id[gid].fitness, -gid))
 
-        candidate = pickle.loads(pickle.dumps(genome_by_id[candidate_gid]))
+        candidate = pickle.loads(genome_bytes(genome_by_id[candidate_gid]))
         candidate_fit = genome_by_id[candidate_gid].fitness
         state["latest_best"] = candidate
         append_raw_records(records + candidate_records,
@@ -711,7 +799,7 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
                     candidate, gen, frac, fitness_mode,
                     (entry["genome_sha256"] for entry in opponents)))
                 if len(hall_of_fame) > HOF_MAX:
-                    _prune_redundant_hof_entry(hall_of_fame)
+                    _prune_oldest_hof_entry(hall_of_fame)
                 atomic_pickle_dump(hall_of_fame, hof_path)
         if gate_records:
             append_raw_records(gate_records,
@@ -721,6 +809,7 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
         if candidate_fit > state["best_ever_fitness"] or state["best_ever"] is None:
             state["best_ever"] = candidate
             state["best_ever_fitness"] = candidate_fit
+            state["best_ever_generation"] = gen
         atomic_pickle_dump(candidate, os.path.join(out_dir, "best_value_genome.pkl"))
         if publish_web_genome:
             atomic_pickle_dump(candidate, "best_value_genome.pkl")
@@ -814,15 +903,10 @@ def run_training(config_path: str, generations: int = 200, depth: int = 4,
 
     winner = state["best_ever"] or winner
     atomic_pickle_dump(winner, os.path.join(out_dir, "best_value_genome.pkl"))
-    completion = {
-        "schema": 1,
-        "research_protocol": RESEARCH_PROTOCOL_VERSION,
-        "completed_generations": pop.generation,
-        "target_generations": generations,
-        "winner_sha256": _genome_sha256(winner),
-        "manifest_sha256": hashlib.sha256(
-            json.dumps(manifest, sort_keys=True).encode()).hexdigest(),
-    }
-    atomic_json_dump(completion, os.path.join(out_dir, "run_complete.json"))
+    if pop.generation < generations:
+        print(f"\nTraining paused at generation {pop.generation}/{generations}; "
+              "resume from the newest checkpoint.")
+        return winner
+    _write_completion(out_dir, manifest, pop.generation)
     print(f"\nTraining complete. Best genome saved to {out_dir}/best_value_genome.pkl")
     return winner

@@ -13,8 +13,10 @@ for fitness - so the evolved players cannot overfit their benchmark.
 
 from __future__ import annotations
 
+import copy
 import pickle
 import random
+import sys
 
 import neat
 
@@ -105,8 +107,20 @@ def make_agent(spec: tuple, seed=None):
     raise ValueError(f"Unknown agent spec: {spec!r}")
 
 
+def genome_bytes(genome) -> bytes:
+    """Normalize node labels so checkpoint string aliasing cannot change identity."""
+    normalized = copy.copy(genome)
+    normalized.nodes = {}
+    for key, node in genome.nodes.items():
+        node = copy.copy(node)
+        node.activation = sys.intern(node.activation)
+        node.aggregation = sys.intern(node.aggregation)
+        normalized.nodes[key] = node
+    return pickle.dumps(normalized, protocol=pickle.HIGHEST_PROTOCOL)
+
+
 def neat_spec(genome, config_path: str, depth: int) -> tuple:
-    return ("neat", pickle.dumps(genome), config_path, depth)
+    return ("neat", genome_bytes(genome), config_path, depth)
 
 
 # Measurement ladder: name -> spec. Material-d1 is the classic greedy player.

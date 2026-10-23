@@ -13,3 +13,10 @@ runs/
 *.egg-info/
 .venv/
 venv/
+
+# Archived AI chat transcripts and superseded status docs (kept locally)
+archive/
+egdb/
+
+# Rust build output
+engine/target/

@@ -1,0 +1,18 @@
+[package]
+name = "checkers_rs"
+version = "0.1.0"
+edition = "2021"
+description = "Fast checkers engine (rules, search, NEAT network inference) for the NEAT checkers study"
+license = "MIT"
+
+[lib]
+name = "checkers_rs"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py39"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

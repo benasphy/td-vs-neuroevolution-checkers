@@ -312,7 +312,7 @@ def test_color_pair_reuses_opening_and_strict_cap_is_draw():
     assert records[0]["moves"] == records[1]["moves"]
     assert [r["meta"]["a_is_p1"] for r in records] == [True, False]
     assert all(r["winner"] == 0 and r["reason"] == "max_plies" for r in records)
-    assert all(r["protocol"] == "paired-strict-v2" for r in records)
+    assert all(r["protocol"] == "paired-strict-v3" for r in records)
 
 
 def test_deterministic_neat_seeding():
@@ -407,7 +407,7 @@ def test_openings_suite_split_and_validity():
 
     assert len(train_ops) == 32
     assert len(calibration_ops) == 32
-    assert len(val_ops) == 16, f"Expected 16 validation openings, got {len(val_ops)}"
+    assert len(val_ops) == 32, f"Expected 32 validation openings, got {len(val_ops)}"
     assert len(test_ops) == 32, f"Expected 32 test openings, got {len(test_ops)}"
 
     suites = (train_ops, calibration_ops, val_ops, test_ops)
@@ -417,17 +417,13 @@ def test_openings_suite_split_and_validity():
             assert {op.position.hash for op in left}.isdisjoint(
                 op.position.hash for op in right)
 
-    for op in val_ops + test_ops:
-        assert op.position.turn == 1, "2-ply openings must return turn to player 1"
-        assert len(op.move_history) == 2, "2-ply openings must have 2 moves in history"
-        assert len(op.position.legal_moves()) > 0, "Opening position must have legal moves"
-    for op in train_ops + calibration_ops:
+    for op in train_ops + calibration_ops + val_ops + test_ops:
         assert op.position.turn == 1
         assert len(op.move_history) == 4
         assert len(op.position.legal_moves()) > 0
 
-    with pytest.raises(ValueError, match="suite has 16"):
-        get_validation_openings(17)
+    with pytest.raises(ValueError, match="suite has 32"):
+        get_validation_openings(33)
 
 
 def test_pair_opening_tasks_and_raw_logging(tmp_path):
@@ -698,7 +694,7 @@ def test_ladder_calibration_manifest_and_monotonicity():
     # Default uses 32 independent calibration openings, each played once per color.
     manifest = ladder_calibration_manifest(seed=7, games_per_pair=64, max_plies=150)
     assert manifest["games_per_pair"] == 64
-    assert manifest["game_protocol"] == "paired-strict-v2"
+    assert manifest["game_protocol"] == "paired-strict-v3"
     assert len(manifest["opening_ids"]) == 32
     assert len(set(manifest["opening_ids"])) == 32
     assert manifest["rating_model"] == "bradley-terry-virtual-draw-v1"
@@ -748,7 +744,7 @@ def test_manifest_validation_and_rejection(tmp_path):
     os.makedirs(cell_dir, exist_ok=True)
 
     manifest = {
-        "schema": 2,
+        "schema": 3,
         "research_protocol": RESEARCH_PROTOCOL_VERSION,
         "config_name": "neat_value_config.txt",
         "config_sha256": "abc123sha",
@@ -761,24 +757,22 @@ def test_manifest_validation_and_rejection(tmp_path):
     }
     atomic_json_dump(manifest, os.path.join(cell_dir, "run_manifest.json"))
 
-    expected = {
-        "config_sha256": "abc123sha",
-        "seed": 0,
-        "depth": 4,
-        "parameter_budget": 305,
-        "fitness_mode": "strict",
-    }
+    expected = {"run_manifest": manifest}
     # Matching passes
     validated = validate_cell_manifest(cell_dir, expected)
     assert validated["research_protocol"] == RESEARCH_PROTOCOL_VERSION
 
     # Mismatched seed
     with pytest.raises(ValueError, match="Invalid corrected run"):
-        validate_cell_manifest(cell_dir, {**expected, "seed": 1})
+        changed = json.loads(json.dumps(manifest))
+        changed["parameters"]["seed"] = 1
+        validate_cell_manifest(cell_dir, {"run_manifest": changed})
 
     # Mismatched config sha256
     with pytest.raises(ValueError, match="Invalid corrected run"):
-        validate_cell_manifest(cell_dir, {**expected, "config_sha256": "other"})
+        changed = json.loads(json.dumps(manifest))
+        changed["config_sha256"] = "other"
+        validate_cell_manifest(cell_dir, {"run_manifest": changed})
 
 
 def test_completion_marker_validation(tmp_path):
@@ -790,13 +784,18 @@ def test_completion_marker_validation(tmp_path):
 
     cell_dir = tmp_path / "cell"
     cell_dir.mkdir()
+    winner = cell_dir / "best_value_genome.pkl"
+    winner.write_bytes(b"winner")
     manifest = {"parameters": {"target_generations": 25}}
     marker = {
+        "schema": 2,
         "research_protocol": RESEARCH_PROTOCOL_VERSION,
         "manifest_sha256": hashlib.sha256(
             json.dumps(manifest, sort_keys=True).encode()).hexdigest(),
         "target_generations": 25,
         "completed_generations": 25,
+        "winner_file": "best_value_genome.pkl",
+        "winner_sha256": hashlib.sha256(b"winner").hexdigest(),
     }
     atomic_json_dump(marker, str(cell_dir / "run_complete.json"))
     validate_run_complete(str(cell_dir), manifest)
@@ -810,8 +809,8 @@ def test_completion_marker_validation(tmp_path):
 def test_student_t_ci95_calculation():
     from experiments.final_eval import student_t_ci95
 
-    assert student_t_ci95([]) == 0.0
-    assert student_t_ci95([42.0]) == 0.0
+    assert student_t_ci95([]) is None
+    assert student_t_ci95([42.0]) is None
 
     # For [10.0, 20.0]:
     # mean = 15.0, var = (5^2 + 5^2) / 1 = 50.0, se = sqrt(50/2) = 5.0
@@ -854,3 +853,221 @@ def test_aggregate_load_cells_handles_empty(tmp_path):
     assert len(nodes) == 0
     assert len(conns) == 0
     assert len(params) == 0
+
+
+def test_aggregate_rejects_missing_declared_cells(tmp_path):
+    from experiments.aggregate import load_cells
+
+    protocol = {"cells": [{"directory": "neat_s0", "condition": "neat"}]}
+    with pytest.raises(ValueError, match="Missing declared cells"):
+        load_cells(str(tmp_path), "rq1_topo", protocol)
+
+
+def test_protocol_manifest_freezes_exact_cells_and_openings():
+    from types import SimpleNamespace
+    from experiments.run_experiment import (build_protocol_manifest,
+                                              selected_conditions)
+
+    args = SimpleNamespace(
+        generations=25, seeds=[0, 1, 2], peer_rounds=2, probe_every=5,
+        probe_games=8, fitness_mode="shaped", fitness_openings=1,
+        candidate_top_k=3, candidate_openings=2,
+        min_rank_reliability=None, min_ladder_gap=0.0,
+        evaluation_depth=6, rq="rq1_topo",
+    )
+    protocol = build_protocol_manifest(
+        args, selected_conditions("rq1_topo"), {})
+    assert protocol["schema"] == 3
+    assert len(protocol["cells"]) == 6
+    assert {partition["count"] for partition in protocol["openings"].values()} == {32}
+    assert protocol["direct_evaluation"]["conditions"] == ["neat", "fixed_nonlinear"]
+    assert protocol["champion_selection"]["depth"] == 6
+    assert len({cell["source_sha256"] for cell in protocol["cells"]}) == 1
+    assert all(cell["run_manifest"]["parameters"]["fitness_mode"] == "shaped"
+               for cell in protocol["cells"])
+
+
+def test_snapshot_artifacts_are_rolled_back(tmp_path):
+    import pickle
+    from ai.train_path_a import _restore_snapshot_artifacts
+
+    (tmp_path / "run_complete.json").write_text("stale", encoding="utf-8")
+    (tmp_path / "best_ever_genome.pkl").write_bytes(pickle.dumps("stale"))
+    state = {"latest_best": "latest", "best_ever_elo_genome": None}
+    _restore_snapshot_artifacts(str(tmp_path), state, [{"anchor": True}])
+    assert pickle.loads((tmp_path / "best_value_genome.pkl").read_bytes()) == "latest"
+    assert pickle.loads((tmp_path / "hof.pkl").read_bytes()) == [{"anchor": True}]
+    assert not (tmp_path / "best_ever_genome.pkl").exists()
+    assert not (tmp_path / "run_complete.json").exists()
+
+
+def test_hof_retention_is_fixed_anchor_fifo():
+    from ai.train_path_a import HOF_MAX, _prune_oldest_hof_entry
+
+    entries = [{"generation": -1}] + [{"generation": generation}
+                                        for generation in range(HOF_MAX)]
+    _prune_oldest_hof_entry(entries)
+    assert len(entries) == HOF_MAX
+    assert entries[0]["generation"] == -1
+    assert entries[1]["generation"] == 1
+
+
+def test_atomic_directory_bundle_supports_binary_files(tmp_path):
+    from ai.persist import atomic_directory_dump
+
+    bundle = tmp_path / "bundle"
+    atomic_directory_dump({"note.txt": "ok", "genome.pkl": b"\x00\x01"}, str(bundle))
+    assert (bundle / "note.txt").read_text(encoding="utf-8") == "ok"
+    assert (bundle / "genome.pkl").read_bytes() == b"\x00\x01"
+    with pytest.raises(FileExistsError):
+        atomic_directory_dump({"again.txt": "no"}, str(bundle))
+
+
+def test_checkpoint_candidate_collection(tmp_path):
+    import gzip
+    import pickle
+    from experiments.select_champions import collect_candidates
+    from types import SimpleNamespace
+
+    manifest = {"schema": 3, "parameters": {}}
+    payload = {
+        "manifest": manifest,
+        "generation": 5,
+        "training_state": {"state": {
+            "latest_best": SimpleNamespace(nodes={}, genome="latest"),
+            "best_ever": SimpleNamespace(nodes={}, genome="best"),
+            "best_ever_generation": 2,
+        }},
+    }
+    with gzip.open(tmp_path / "neat-checkpoint-5", "wb") as file:
+        pickle.dump(payload, file)
+    candidates = collect_candidates(str(tmp_path), manifest, {
+        "policy": "playoff", "checkpoint_generations": [5]})
+    assert {candidate["source"] for candidate in candidates} == {
+        "checkpoint-5:latest_best"}
+
+
+def test_direct_evaluation_summary_and_pair_blocks():
+    from experiments.direct_eval import _opening_blocks, _summarize
+
+    records = []
+    for opening, scores in (("a", (1.0, 0.5)), ("b", (0.0, 1.0))):
+        for index, score in enumerate(scores):
+            a_is_p1 = index == 0
+            p1_score = score if a_is_p1 else 1.0 - score
+            winner = 1 if p1_score == 1.0 else (2 if p1_score == 0.0 else 0)
+            records.append({
+                "p1_strict": p1_score, "winner": winner, "reason": "natural",
+                "meta": {"a_is_p1": a_is_p1, "opening_id": opening},
+                "compute_p1": {"search_nodes": 1, "network_evaluations": 2},
+                "compute_p2": {"search_nodes": 3, "network_evaluations": 4},
+            })
+    summary = _summarize(records)
+    assert (summary["wins"], summary["draws"], summary["losses"]) == (2, 1, 1)
+    assert summary["score_rate"] == pytest.approx(0.625)
+    assert _opening_blocks(records) == [0.75, 0.5]
+
+
+def test_direct_test_evaluation_requires_explicit_unlock(tmp_path):
+    from experiments.direct_eval import main as direct_eval_main
+
+    with pytest.raises(SystemExit):
+        direct_eval_main(["--run-root", str(tmp_path), "--suite", "test"])
+
+
+def test_full_training_pause_resume_matches_uninterrupted(tmp_path):
+    import csv
+    import json
+    from ai.persist import newest_checkpoint
+    from ai.train_path_a import run_training
+
+    common = dict(
+        config_path="neat_value_config.txt", generations=2, depth=1,
+        workers=1, seed=917, peer_rounds=1, probe_every=1, probe_games=2,
+        pop_size=4, max_plies=8, fitness_mode="shaped",
+        fitness_openings=1, candidate_top_k=1, candidate_openings=1,
+        parameter_budget=305, enable_probes=False,
+    )
+    uninterrupted = tmp_path / "uninterrupted"
+    split = tmp_path / "split"
+    run_training(out_dir=str(uninterrupted), **common)
+    run_training(out_dir=str(split), invocation_generation_limit=1, **common)
+    assert not (split / "run_complete.json").exists()
+    checkpoint = newest_checkpoint(str(split))
+    assert checkpoint.endswith("neat-checkpoint-1")
+    run_training(out_dir=str(split), resume=checkpoint, **common)
+
+    def stable_metrics(path):
+        with open(path, encoding="utf-8") as file:
+            rows = list(csv.DictReader(file))
+        for row in rows:
+            row.pop("elapsed_s")
+        return rows
+
+    assert stable_metrics(uninterrupted / "training_metrics.csv") == stable_metrics(
+        split / "training_metrics.csv")
+    for name in ("raw_training_games.jsonl", "raw_gate_games.jsonl"):
+        assert (uninterrupted / name).read_text() == (split / name).read_text()
+    complete_a = json.loads((uninterrupted / "run_complete.json").read_text())
+    complete_b = json.loads((split / "run_complete.json").read_text())
+    assert complete_a == complete_b
+
+
+def test_champion_selection_and_direct_evaluation_smoke(tmp_path):
+    import copy
+    from types import SimpleNamespace
+    from ai.persist import atomic_json_dump
+    from ai.train_path_a import run_training
+    from experiments.direct_eval import main as direct_main
+    from experiments.run_experiment import (build_protocol_manifest,
+                                              selected_conditions)
+    from experiments.select_champions import main as select_main
+
+    conditions = copy.deepcopy(selected_conditions("rq1_topo"))
+    for condition in conditions.values():
+        condition["depth"] = 1
+    args = SimpleNamespace(
+        generations=1, seeds=[0], peer_rounds=1, probe_every=1,
+        probe_games=2, fitness_mode="shaped", fitness_openings=1,
+        candidate_top_k=1, candidate_openings=1,
+        min_rank_reliability=None, min_ladder_gap=None,
+        evaluation_depth=1, enable_probes=False, rq="rq1_topo",
+    )
+    protocol = build_protocol_manifest(
+        args, conditions, {"pop_size": 4, "max_plies": 8})
+    validation_id = protocol["openings"]["validation"]["ids"][0]
+    protocol["openings"]["validation"]["ids"] = [validation_id]
+    protocol["openings"]["validation"]["count"] = 1
+    protocol["champion_selection"].update({
+        "opening_ids": [validation_id], "rungs": ["material-d1"],
+        "depth": 1, "max_plies": 8,
+    })
+    protocol["direct_evaluation"].update({"depth": 1, "max_plies": 8})
+
+    run_root = tmp_path / "runs"
+    run_dir = run_root / "rq1_topo"
+    run_dir.mkdir(parents=True)
+    atomic_json_dump(protocol, str(run_dir / "protocol_manifest.json"))
+    for cell in protocol["cells"]:
+        condition = conditions[cell["condition"]]
+        run_training(
+            config_path=condition["config"], generations=1, depth=1,
+            workers=1, seed=cell["seed"], peer_rounds=1,
+            probe_every=1, probe_games=2,
+            out_dir=str(run_dir / cell["directory"]), pop_size=4,
+            max_plies=8, fitness_mode="shaped", fitness_openings=1,
+            candidate_top_k=1, candidate_openings=1,
+            parameter_budget=condition["parameter_budget"],
+            enable_probes=False,
+        )
+
+    select_main(["--rq", "rq1_topo", "--run-root", str(run_root),
+                 "--workers", "1"])
+    direct_main(["--rq", "rq1_topo", "--run-root", str(run_root),
+                 "--suite", "validation", "--workers", "1",
+                 "--bootstrap-samples", "100"])
+    assert (run_dir / "neat_s0" / "champion_selection" / "champion.pkl").exists()
+    assert (run_dir / "fixed_nonlinear_s0" / "champion_selection" /
+            "champion.pkl").exists()
+    assert (run_dir / "evaluation" / "direct_validation_d1" /
+            "summary.json").exists()

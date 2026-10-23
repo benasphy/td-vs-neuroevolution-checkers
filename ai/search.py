@@ -104,11 +104,9 @@ class Searcher:
         except _Timeout:
             pass  # keep the best move of the last completed iteration
 
-        if scores:
-            bv = max(scores.values())
-            top = [m for m in order if scores.get((m.fr, m.to, m.cap)) == bv]
-            if top:
-                best = self.rng.choice(top)
+        # Later root scores can be fail-low upper bounds, not exact ties.
+        # Stable sorting keeps the first proven best move ahead of those bounds;
+        # the seeded initial shuffle already provides reproducible tie-breaking.
         return best
 
     # -- core -------------------------------------------------------------------
@@ -119,6 +117,12 @@ class Searcher:
         if self._deadline is not None and (self.nodes & 0xFFF) == 0 \
                 and time.monotonic() > self._deadline:
             raise _Timeout
+
+        # A side unable to move has already lost; draw counters do not override
+        # that terminal result.
+        moves = pos.legal_moves()
+        if not moves:
+            return -(MATE - ply)
 
         # Draw rules (never applied at the root, ply >= 1 here by construction).
         if pos.hmc >= MAX_HMC_PLIES:
@@ -142,10 +146,6 @@ class Searcher:
                     beta = e_val
                 if alpha >= beta:
                     return e_val
-
-        moves = pos.legal_moves()
-        if not moves:
-            return -(MATE - ply)  # side to move has no move: loss
 
         is_jump = moves[0].cap != 0
         if (depth <= 0 and not is_jump) or ply >= 100:
@@ -182,7 +182,8 @@ class Searcher:
             self._rep[pos.hash] -= 1
 
         # Store in TT (skip mate-band scores to avoid ply-adjustment issues).
-        if depth >= 1 and abs(best_val) < _MATE_BAND:
+        if (depth >= 1 and abs(best_val) < _MATE_BAND
+                and (len(self.tt) < self.tt_max or tt_key in self.tt)):
             flag = _EXACT
             if best_val <= orig_alpha:
                 flag = _UPPER
