@@ -265,3 +265,9 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
   0.53+-.07, TD-linear 0.45+-.01, EVO-linear 0.25+-.05, EVO-skip 0.22+-.04,
   NEAT 0.11+-.04 (not confirmatory). Final evaluation started:
   `python3 experiments/main_eval.py --split test` -> runs/main_eval/.
+- 2026-11-14: **Final evaluation done** (230,256 test-split games, commit
+  9a17be3) and preregistered analysis run -> `paper/main_results.md`.
+  Primary (vs expert d4): TD-skip 0.537, TD-linear 0.438, EVO-linear 0.195,
+  EVO-skip 0.183, NEAT 0.075. All four hypotheses reject H0 after Holm:
+  H1a +0.243, H1b +0.354, H2 -0.107 (NEAT worse), H3 +0.111. TD-skip Elo +1
+  vs expert. Depth: evolution gains with depth, TD flat/slightly down.
