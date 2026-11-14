@@ -253,3 +253,15 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
   vs expert-d6 (9/40 before the fix). Research agents unchanged: identical
   moves and node counts before/after (material, expert, TD-Leaf net).
   Games saved to `runs/human_games/` (not in git).
+- 2026-11-04: Campaign resumed at 33/50 (`td_linear_s106` from gen 167), same
+  detached command. Stop with the pkill line above.
+- 2026-11-04: Paused again at **34/50** (user request); `td_skip_s106` checkpoint at gen ~819.
+- 2026-11-08: Resumed at 34/50 (`td_skip_s106` from gen 820).
+- 2026-11-12: `td_skip_s109` crashed at gen ~785 with ENOSPC (disk full from
+  Downloads/caches, not run data: runs/ = 614 MB). Checkpoint intact; cleared
+  pip/poetry/cpptools/VSCode-updater caches (~9 GB) and resumed. 49/50 done.
+- 2026-11-14: **All 50 main runs finished.** Training-probe summary (dev
+  ballots, last 10 probes, mean +- SD over seeds) vs expert d4: TD-skip
+  0.53+-.07, TD-linear 0.45+-.01, EVO-linear 0.25+-.05, EVO-skip 0.22+-.04,
+  NEAT 0.11+-.04 (not confirmatory). Final evaluation started:
+  `python3 experiments/main_eval.py --split test` -> runs/main_eval/.
