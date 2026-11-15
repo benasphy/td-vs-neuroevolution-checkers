@@ -1,13 +1,15 @@
 """Play the showcase agent in the browser (in person, on this laptop).
 
-    python3 play.py                                  # expert eval (default)
-    python3 play.py --network runs/main/td_skip_s103 # a trained champion instead
+    python3 play.py                                  # showcase network td_skip_s102 (default)
+    python3 play.py --network expert                 # hand-crafted expert eval instead
+    python3 play.py --network runs/main/td_skip_s103 # another trained champion
     python3 play.py --no-db                          # without the endgame database
 
 Opens http://127.0.0.1:5050. Levels: Easy (basic eval, depth 2), Medium
 (expert eval, depth 4), Hard (1 s/move + 6-piece endgame database) and
 Master (5 s/move + database). Hard and Master use the evaluator chosen on
-the command line. Every game is saved to ``runs/human_games/`` (moves in
+the command line; the default network was picked on the dev ballots by
+``experiments/showcase_select.py`` (see STATUS.md). Every game is saved to ``runs/human_games/`` (moves in
 standard notation, level, agent, result) for the paper; players may enter a
 nickname or leave it blank.
 
@@ -40,6 +42,7 @@ from checkers.game import CheckersGame
 
 ROOT = Path(__file__).resolve().parent
 GAMES_DIR = ROOT / "runs" / "human_games"
+SHOWCASE_NETWORK = ROOT / "runs" / "main" / "td_skip_s102"
 LEVELS = {
     "easy": "Easy: basic eval, depth 2",
     "medium": "Medium: expert eval, depth 4",
@@ -65,7 +68,7 @@ def notation(mv) -> str:
 
 
 def build_agents(network: str | None, use_db: bool, egdb_dir: str):
-    if network:
+    if network != "expert":
         run = Path(network)
         with gzip.open(run / "checkpoint.pkl.gz", "rb") as f:
             config = load_neat_config(pickle.load(f)["args"]["config"])
@@ -370,7 +373,8 @@ $("undo").onclick = async () => {
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--network", help="run directory of a trained champion (default: expert eval)")
+    p.add_argument("--network", default=str(SHOWCASE_NETWORK),
+                   help="run directory of a trained champion, or 'expert' (default: %(default)s)")
     p.add_argument("--no-db", action="store_true", help="do not load the endgame database")
     p.add_argument("--egdb", default=str(ROOT / "egdb"))
     p.add_argument("--port", type=int, default=5050)

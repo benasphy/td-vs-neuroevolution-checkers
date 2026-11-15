@@ -271,3 +271,11 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
   EVO-skip 0.183, NEAT 0.075. All four hypotheses reject H0 after Holm:
   H1a +0.243, H1b +0.354, H2 -0.107 (NEAT worse), H3 +0.111. TD-skip Elo +1
   vs expert. Depth: evolution gains with depth, TD flat/slightly down.
+- 2026-11-15: **Showcase network = `td_skip_s102`** (step 1 of post-eval plan).
+  Picked on dev ballots only (`experiments/showcase_select.py`): top-3 TD-skip
+  by dev probe vs expert, both + 6-piece DB, depth 8, 156 games: s102 0.644
+  (W63 D75 L18), s103 0.628, s107 0.619. Timed, 1 s/move both + DB: s102
+  0.519 (W40 D82 L34) - even, since the net evaluates ~20-40% fewer nodes/s
+  (both reach depth ~10-11 in 1 s). `play.py` now defaults to s102 for
+  Hard/Master; `--network expert` restores the hand-crafted eval.
+  Next: human games, then figures (step 2).

@@ -13,7 +13,7 @@ import play  # noqa: E402
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(play, "GAMES_DIR", tmp_path)
-    play.build_agents(None, use_db=False, egdb_dir="")
+    play.build_agents("expert", use_db=False, egdb_dir="")
     return play.app.test_client()
 
 
