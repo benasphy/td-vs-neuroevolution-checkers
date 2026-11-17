@@ -279,3 +279,11 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
   (both reach depth ~10-11 in 1 s). `play.py` now defaults to s102 for
   Hard/Master; `--network expert` restores the hand-crafted eval.
   Next: human games, then figures (step 2).
+- 2026-11-17: Human games so far (play.py, s102): 8 finished Hard games, all
+  won by the program (9 more abandoned; undo allowed). 1 Master game (Nati,
+  134 plies, 8 undos) abandoned with the program winning throughout (found
+  forced wins twice); not evidence Master < Hard. Strong-player feedback:
+  "Hard is too good". Suggest a no-undo mode for any reported human results.
+- 2026-11-17: **Paper figures (step 2)**: `python3 paper/make_figures.py` ->
+  `paper/figures/fig_{primary,learning,depth,elo}.{pdf,png}`, captions in
+  `paper/figures/CAPTIONS.md`. Next: step 3, write Results/Discussion.
