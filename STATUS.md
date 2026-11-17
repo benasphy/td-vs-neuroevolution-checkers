@@ -287,3 +287,6 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
 - 2026-11-17: **Paper figures (step 2)**: `python3 paper/make_figures.py` ->
   `paper/figures/fig_{primary,learning,depth,elo}.{pdf,png}`, captions in
   `paper/figures/CAPTIONS.md`. Next: step 3, write Results/Discussion.
+- 2026-11-17: **Manuscript draft 1** (`paper/manuscript.md`, ~4,200 words),
+  reframed as TD-Leaf vs evolution (old NEAT-vs-fixed title dropped). Open:
+  verify references, OSF link, Zenodo DOI, pre-specified no-undo human games.
