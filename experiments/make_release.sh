@@ -47,7 +47,7 @@ Code commit: \`$COMMIT\` (tag \`$TAG\`). Preregistration: tag \`prereg-main-v1\`
 tar xzf code-$TAG.tar.gz && cd checkers-$TAG
 pip install -r requirements.txt maturin && zsh engine/build.sh   # needs Rust (rustup)
 python3 -m pytest -q tests
-tar xzf ../main_runs.tar.gz -C runs && tar xzf ../main_eval.tar.gz -C runs
+mkdir -p runs && tar xzf ../main_runs.tar.gz -C runs && tar xzf ../main_eval.tar.gz -C runs
 python3 experiments/main_analysis.py runs/main_eval   # tables (paper/main_results.md)
 python3 paper/make_figures.py                          # figures
 \`\`\`

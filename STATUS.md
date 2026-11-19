@@ -294,3 +294,7 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
   consent required, self-reported strength saved (`study`, `consent`,
   `strength` in the record). New Resign button for every game
   (`end_reason: resigned`). Only study games with consent go in the paper.
+- 2026-11-19: **Release package** `zsh experiments/make_release.sh release-v1`
+  -> `runs/release/release-v1/` (code, 50 runs, final eval, showcase; ~97 MB,
+  SHA256SUMS). Verified: unpacked archive reproduces results.json and figures
+  byte-identically. Tag `release-v1` is local only; not uploaded yet (Zenodo).
