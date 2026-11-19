@@ -298,3 +298,9 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
   -> `runs/release/release-v1/` (code, 50 runs, final eval, showcase; ~97 MB,
   SHA256SUMS). Verified: unpacked archive reproduces results.json and figures
   byte-identically. Tag `release-v1` is local only; not uploaded yet (Zenodo).
+- 2026-11-19: Branch `best` created (all new work goes there). Author: Biniam
+  Daniel Nure (manuscript, CITATION.cff, LICENSE). References verified against
+  publisher/index records; related work corrected (Go: TD faster and usually
+  better; Othello: TD faster, tuned coevolution better). Results reordered so
+  figures appear 1-4 in order. Open: affiliation, target venue/format, study
+  games, Zenodo upload (by the author).

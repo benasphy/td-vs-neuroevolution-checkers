@@ -264,26 +264,7 @@ removed.
 The final evaluation played 230,256 games on the test openings (evaluation
 commit `9a17be3`). No match was incomplete.
 
-### 4.1 Learning curves
-
-All 50 runs learned. Every run passed the learning gate (score ≥ 0.9
-against a random mover and ≥ 0.3 against the 1-ply material player, on the
-dev openings) within its first 30 equivalent generations (Fig. 2).
-
-TD-Leaf rose almost at once. Its score against the expert passed 0.45
-within the first ~40,000 games:
-- TD-linear then stayed flat at about 0.45.
-- TD-skip kept improving slowly and passed 0.5 after about 0.8 M games.
-
-Evolution improved slowly over the first ~0.4 M games and then levelled
-off: about 0.25 for linear and skip, and about 0.11 for NEAT. Evolution's
-spread across seeds was much larger than TD-Leaf's.
-
-![Learning curves](figures/fig_learning.png)
-**Figure 2.** Training-probe score against the expert at depth 4 on the dev
-openings. Mean of 10 seeds (5-probe moving average), band ±1 SD.
-
-### 4.2 Primary endpoint and confirmatory tests
+### 4.1 Primary endpoint and confirmatory tests
 
 Table 1 and Figure 1 give the final champions' scores against the expert on
 the test openings.
@@ -327,9 +308,28 @@ though its networks grew to a median of 445 parameters.
 (+0.10) but did nothing for evolution (−0.01). The difference, +0.11, is
 the preregistered interaction.
 
+### 4.2 Learning curves
+
+All 50 runs learned. Every run passed the learning gate (score ≥ 0.9
+against a random mover and ≥ 0.3 against the 1-ply material player, on the
+dev openings) within its first 30 equivalent generations (Fig. 2).
+
+TD-Leaf rose almost at once. Its score against the expert passed 0.45
+within the first ~40,000 games:
+- TD-linear then stayed flat at about 0.45.
+- TD-skip kept improving slowly and passed 0.5 after about 0.8 M games.
+
+Evolution improved slowly over the first ~0.4 M games and then levelled
+off: about 0.25 for linear and skip, and about 0.11 for NEAT. Evolution's
+spread across seeds was much larger than TD-Leaf's.
+
+![Learning curves](figures/fig_learning.png)
+**Figure 2.** Training-probe score against the expert at depth 4 on the dev
+openings. Mean of 10 seeds (5-probe moving average), band ±1 SD.
+
 ### 4.3 Round-robin ratings
 
-The depth-4 round robin among all 52 players (Fig. 4) gives the same order:
+The depth-4 round robin among all 52 players (Fig. 3) gives the same order:
 - TD-skip: +1 Elo (95% CI −6 to +8), even with the expert;
 - TD-linear: −88;
 - basic hand-crafted evaluation: −140;
@@ -341,14 +341,14 @@ Both TD-Leaf conditions rate above the basic hand-crafted evaluation. No
 evolution condition does.
 
 ![Ratings](figures/fig_elo.png)
-**Figure 4.** Bradley–Terry ratings (Elo scale, expert = 0) from the depth-4
+**Figure 3.** Bradley–Terry ratings (Elo scale, expert = 0) from the depth-4
 round robin on the test openings, with 95% bootstrap intervals over
 openings.
 
 ### 4.4 Depth transfer
 
 All champions were trained at depth 4. When both players search deeper
-(Fig. 3), evolved evaluators gain steadily against the expert. Per-ply
+(Fig. 4), evolved evaluators gain steadily against the expert. Per-ply
 slopes:
 - evolution linear: +0.026 (CI 0.017–0.034);
 - evolution skip: +0.031;
@@ -362,7 +362,7 @@ At depth 8 the gap between methods narrows from about 0.3 to about 0.2, but
 it does not close.
 
 ![Depth transfer](figures/fig_depth.png)
-**Figure 3.** Score against the expert when both players search to the same
+**Figure 4.** Score against the expert when both players search to the same
 depth. Condition means with 95% CIs.
 
 ### 4.5 Endgame accuracy
