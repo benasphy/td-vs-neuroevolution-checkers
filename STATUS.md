@@ -290,3 +290,7 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
 - 2026-11-17: **Manuscript draft 1** (`paper/manuscript.md`, ~4,200 words),
   reframed as TD-Leaf vs evolution (old NEAT-vs-fixed title dropped). Open:
   verify references, OSF link, Zenodo DOI, pre-specified no-undo human games.
+- 2026-11-19: play.py **study games**: tick "Study game" -> undo disabled,
+  consent required, self-reported strength saved (`study`, `consent`,
+  `strength` in the record). New Resign button for every game
+  (`end_reason: resigned`). Only study games with consent go in the paper.

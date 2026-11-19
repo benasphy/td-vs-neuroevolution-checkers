@@ -11,7 +11,9 @@ Master (5 s/move + database). Hard and Master use the evaluator chosen on
 the command line; the default network was picked on the dev ballots by
 ``experiments/showcase_select.py`` (see STATUS.md). Every game is saved to ``runs/human_games/`` (moves in
 standard notation, level, agent, result) for the paper; players may enter a
-nickname or leave it blank.
+nickname or leave it blank. A *study game* (the games reported in the paper)
+disables undo and records the player's consent and self-reported strength;
+any game can be resigned so it ends with a result.
 
 Squares follow standard checkers numbering (1-32, Black starts on 1-12 and
 moves first). Engine square s is standard square 32 - s.
@@ -50,6 +52,7 @@ LEVELS = {
     "master": "Master: 5 s per move + endgame database",
 }
 DB_SCORE = 15_000  # |score| above this comes from the endgame database
+STRENGTHS = ("", "beginner", "casual", "club", "strong club / tournament", "master")
 
 app = Flask(__name__)
 lock = threading.Lock()
@@ -93,16 +96,28 @@ def build_agents(network: str | None, use_db: bool, egdb_dir: str):
 
 
 # ------------------------------------------------------------------ game state
-def new_game(human: int, level: str, player: str):
+def new_game(human: int, level: str, player: str, study: bool = False,
+             strength: str = "", consent: bool = False):
     state.clear()
     state.update({"id": datetime.now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6],
                   "game": CheckersGame(), "human": human, "level": level,
                   "player": player.strip()[:40], "undos": 0, "log": [],
+                  "study": study, "strength": strength, "consent": consent,
+                  "resigned": False,
                   "rng": random.Random(), "started": datetime.now(timezone.utc).isoformat()})
     save()
 
 
+def winner_of(game: CheckersGame) -> int | None:
+    """0 draw, 1/2 the winning side, None while the game is on."""
+    if state["resigned"]:
+        return 3 - state["human"]
+    return game.get_winner() if game.is_game_over() else None
+
+
 def result_text(game: CheckersGame) -> str | None:
+    if state["resigned"]:
+        return "You resigned: computer wins"
     if not game.is_game_over():
         return None
     winner = game.get_winner()
@@ -113,7 +128,7 @@ def result_text(game: CheckersGame) -> str | None:
 
 def save():
     game = state["game"]
-    winner = game.get_winner() if game.is_game_over() else None
+    winner = winner_of(game)
     GAMES_DIR.mkdir(parents=True, exist_ok=True)
     atomic_json_dump({
         "id": state["id"], "player": state["player"], "started": state["started"],
@@ -125,6 +140,10 @@ def save():
         "human_result": (None if winner is None else "draw" if winner == 0
                          else "win" if winner == state["human"] else "loss"),
         "draw_reason": game.draw_reason() if winner == 0 else None,
+        "end_reason": ("resigned" if state["resigned"] else "rules" if winner is not None
+                       else None),
+        "study": state["study"], "consent": state["consent"],
+        "strength": state["strength"],
         "undos": state["undos"], "ai_moves": state["log"],
     }, str(GAMES_DIR / f"{state['id']}.json"))
 
@@ -140,7 +159,7 @@ def snapshot(extra=None) -> dict:
         if kind:
             r, c = sq_to_rc(s)
             pieces.append({"sq": s, "std": std(s), "r": r, "c": c, "kind": kind})
-    human_turn = game.current_player == state["human"] and not game.is_game_over()
+    human_turn = game.current_player == state["human"] and winner_of(game) is None
     moves = [{"path": list(m.path), "cap": [s for s in range(32) if m.cap >> s & 1]}
              for m in game.engine_moves()] if human_turn else []
     last = game.move_history[-1] if game.move_history else None
@@ -150,7 +169,9 @@ def snapshot(extra=None) -> dict:
             "history": [notation(m) for m in game.move_history],
             "last": list(last.path) if last else [], "result": result_text(game),
             "squares": {s: dict(zip(("r", "c"), sq_to_rc(s))) for s in range(32)},
-            "player": state["player"], **(extra or {})}
+            "player": state["player"], "study": state["study"],
+            "strengths": STRENGTHS, "over": winner_of(game) is not None,
+            **(extra or {})}
 
 
 # ------------------------------------------------------------------------- API
@@ -160,9 +181,14 @@ def api_new():
     level = data.get("level", "hard")
     if level not in LEVELS:
         return jsonify(error="unknown level"), 400
+    study, strength = bool(data.get("study")), data.get("strength", "")
+    if strength not in STRENGTHS:
+        return jsonify(error="unknown strength"), 400
+    if study and not data.get("consent"):
+        return jsonify(error="a study game needs the player's consent"), 400
     with lock:
         new_game(1 if data.get("color", "black") == "black" else 2, level,
-                 data.get("player", ""))
+                 data.get("player", ""), study, strength, bool(data.get("consent")))
         return jsonify(snapshot())
 
 
@@ -179,7 +205,7 @@ def api_move():
     path = request.get_json(force=True).get("path", [])
     with lock:
         game = state["game"]
-        if game.current_player != state["human"] or game.is_game_over():
+        if game.current_player != state["human"] or winner_of(game) is not None:
             return jsonify(error="not your turn"), 409
         match = [m for m in game.engine_moves() if list(m.path) == path]
         if len(match) != 1:
@@ -193,7 +219,7 @@ def api_move():
 def api_ai():
     with lock:
         game = state["game"]
-        if game.current_player == state["human"] or game.is_game_over():
+        if game.current_player == state["human"] or winner_of(game) is not None:
             return jsonify(snapshot())
         agent = AGENTS[state["level"]]
         start = time.monotonic()
@@ -214,6 +240,10 @@ def api_ai():
 @app.post("/api/undo")
 def api_undo():
     with lock:
+        if state["study"]:
+            return jsonify(error="undo is off in study games"), 403
+        if state["resigned"]:
+            return jsonify(error="the game was resigned"), 409
         game = state["game"]
         moves = list(game.move_history)
         human_to_move = lambda k: (k % 2 == 0) == (state["human"] == 1)  # Black moves first
@@ -224,6 +254,16 @@ def api_undo():
                 moves.pop()
         game.reset(initial_moves=moves)
         state["undos"] += 1
+        save()
+        return jsonify(snapshot())
+
+
+@app.post("/api/resign")
+def api_resign():
+    with lock:
+        if winner_of(state["game"]) is not None:
+            return jsonify(error="the game is over"), 409
+        state["resigned"] = True
         save()
         return jsonify(snapshot())
 
@@ -267,6 +307,9 @@ button { cursor:pointer; background:#3d5afe; border:none; margin-top:12px; }
 button.secondary { background:#444a57; }
 #status { margin:14px 0 6px; font-size:17px; font-weight:600; min-height:1.4em; }
 #ai { color:var(--muted); font-size:13px; min-height:2.8em; }
+.check { display:flex; gap:8px; align-items:flex-start; }
+.check input { width:auto; margin-top:3px; }
+#mode { color:var(--muted); font-size:13px; margin-top:8px; }
 #history { margin-top:10px; max-height:220px; overflow:auto; font-family:ui-monospace,monospace;
            font-size:13px; color:var(--muted); columns:2; }
 </style></head><body><main>
@@ -278,8 +321,18 @@ button.secondary { background:#444a57; }
   <label>You play<select id="color"><option value="black">Black (moves first)</option>
     <option value="white">White</option></select></label>
   <label>Level<select id="level"></select></label>
+  <label class="check"><input type="checkbox" id="study"> Study game (for the research
+    paper): no undo, play it to the end or resign</label>
+  <div id="studyopts" hidden>
+    <label>Your playing strength<select id="strength"></select></label>
+    <label class="check"><input type="checkbox" id="consent"> I agree that this game
+      (moves, result, nickname and strength) may be used anonymously in a research
+      paper</label>
+  </div>
   <button id="new">New game</button>
   <button id="undo" class="secondary">Undo my last move</button>
+  <button id="resign" class="secondary">Resign</button>
+  <div id="mode"></div>
   <div id="history"></div>
 </aside></main>
 <script>
@@ -326,7 +379,10 @@ function render() {
   for (let i = 0; i < moves.length; i += 2)
     h += `<div>${i / 2 + 1}. ${moves[i]} ${moves[i + 1] || ""}</div>`;
   $("history").innerHTML = h; $("history").scrollTop = 1e9;
-  $("undo").disabled = busy;
+  $("undo").disabled = busy || S.over;
+  $("undo").hidden = S.study;
+  $("resign").disabled = busy || S.over;
+  $("mode").textContent = S.study ? "Study game: undo is off." : "";
 }
 async function click(s) {
   if (busy || !S.human_turn) return;
@@ -355,8 +411,17 @@ async function aiTurn() {
 }
 $("new").onclick = async () => {
   picked = []; $("ai").textContent = "";
+  if ($("study").checked && !$("consent").checked) {
+    $("status").textContent = "Tick the consent box to start a study game."; return; }
   S = await api("/api/new", {color:$("color").value, level:$("level").value,
-                             player:$("player").value}); render(); aiTurn();
+                             player:$("player").value, study:$("study").checked,
+                             strength:$("strength").value, consent:$("consent").checked});
+  render(); aiTurn();
+};
+$("study").onchange = () => { $("studyopts").hidden = !$("study").checked; };
+$("resign").onclick = async () => {
+  if (!confirm("Resign this game?")) return;
+  picked = []; S = await api("/api/resign", {}); render();
 };
 $("undo").onclick = async () => {
   picked = []; S = await api("/api/undo", {}); render(); aiTurn();
@@ -365,6 +430,8 @@ $("undo").onclick = async () => {
   S = await api("/api/state");
   $("level").innerHTML = Object.entries(S.levels).map(([k, v]) =>
     `<option value="${k}" ${k === S.level ? "selected" : ""}>${v}</option>`).join("");
+  $("strength").innerHTML = S.strengths.map(v =>
+    `<option value="${v}">${v || "(prefer not to say)"}</option>`).join("");
   $("player").value = S.player; render(); aiTurn();
 })();
 </script></body></html>
