@@ -325,9 +325,9 @@ button.secondary { background:#444a57; }
     paper): no undo, play it to the end or resign</label>
   <div id="studyopts" hidden>
     <label>Your playing strength<select id="strength"></select></label>
-    <label class="check"><input type="checkbox" id="consent"> I agree that this game
-      (moves, result, nickname and strength) may be used anonymously in a research
-      paper</label>
+    <label class="check"><input type="checkbox" id="consent"> I am 18 or older and agree
+      that this game (moves, result and strength; nickname replaced by a code) may be
+      used in a research paper and its public data</label>
   </div>
   <button id="new">New game</button>
   <button id="undo" class="secondary">Undo my last move</button>

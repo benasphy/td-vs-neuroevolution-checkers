@@ -1,6 +1,6 @@
 # Temporal-Difference Learning versus Neuroevolution for Checkers Evaluation Functions: A Preregistered Comparison at Equal Game Budget
 
-Biniam Daniel Nure (**[TODO: affiliation, email]**)
+Biniam Daniel Nure, Independent Researcher ()
 
 ## Draft Status
 
@@ -432,9 +432,11 @@ one second.
 
 Human volunteers, including a strong local player, played 8 complete games
 at Hard, and the program won all 8. A further 9 games were abandoned. The
-app allowed take-backs. **[TODO: collect a pre-specified set of complete,
-no-take-back games, with player consent and self-reported strength,
-before reporting human results quantitatively.]**
+app allowed take-backs. These informal games are not analysed further.
+**[TODO: study games under `paper/HUMAN_GAMES_PROTOCOL.md` (fixed
+2026-11-19 before collection): at least 10 players and 30 counted games,
+no take-backs, consent recorded. Table from
+`experiments/human_summary.py`.]**
 
 ## 6. Discussion
 
