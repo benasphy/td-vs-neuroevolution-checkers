@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use this software or data, please cite it as below."
+title: "Temporal-Difference Learning versus Neuroevolution for Checkers Evaluation Functions: code, trained networks and evaluation games"
+authors:
+  - family-names: Nure
+    given-names: Biniam Daniel
+version: release-v1
+license: MIT
+repository-code: "https://github.com/benasphy/Checkers_Using_NEAT"

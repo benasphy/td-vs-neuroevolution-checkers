@@ -1,20 +1,21 @@
 # Temporal-Difference Learning versus Neuroevolution for Checkers Evaluation Functions: A Preregistered Comparison at Equal Game Budget
 
+Biniam Daniel Nure (**[TODO: affiliation, email]**)
+
 ## Draft Status
 
 Draft 1, 2026-11-17. All numbers come from `runs/main_eval/results.json`
 (report: `paper/main_results.md`), figures from `paper/make_figures.py`.
-Open items are marked **[TODO]**. References must be checked against the
-original sources before submission (marked **[verify]** where the details
-are from memory).
+Open items are marked **[TODO]**. Reference details were checked against
+publisher or index records on 2026-11-19.
 
 ## Abstract
 
 Blondie24 showed that coevolution can learn a checkers evaluation function
 without expert knowledge; temporal-difference (TD) self-play is the main
-alternative. Earlier comparisons between the two used different search
-depths, game budgets and network sizes, so they compare whole systems rather
-than learning methods. We compared them under a preregistered protocol with
+alternative. In Go and Othello, controlled comparisons gave mixed results,
+and for checkers there is none: the known programs differ in search depth,
+game budget and network all at once. We compared them under a preregistered protocol with
 one engine and one search depth. Every condition got the same budget of
 1,344,000 training games. We tested five conditions with 10 independent
 seeds each: evolution with a linear network, evolution with a fixed
@@ -89,11 +90,15 @@ Contributions:
 ## 2. Related Work
 
 **Evolving checkers players.** Chellapilla and Fogel evolved the weights of
-a fixed multilayer network over a 32-square board representation, by
-coevolution with a population of 15 and minimax search at depth 4 to 6. The
-result reached an expert rating on an internet server [Chellapilla & Fogel
-1999, 2001; Fogel 2002] **[verify details]**. Their evaluation used human
-opponents and did not control the game budget against other learning
+a fixed feed-forward network by coevolution, using only the raw board and
+the piece difference as inputs [Chellapilla & Fogel 1999]. The later
+network, Blondie24, added a spatial preprocessing layer of 91 nodes, one per
+overlapping square sub-board, and had about 5,000 weights. The piece
+difference was fed directly to the output. After a little more than 800
+generations, played with a shallow minimax search during evolution, it
+reached expert level against human opponents on an internet server
+[Chellapilla & Fogel 2001; Fogel 2002]. Its strength was measured against
+humans, and its game budget was not compared with other learning
 methods. NEAT [Stanley & Miikkulainen 2002] evolves both topology and
 weights, starting from minimal networks. It has been applied to board games,
 but we know of no equal-budget test against fixed topologies in checkers.
@@ -106,19 +111,26 @@ minimax search, so the learned values match the values the search uses.
 Later methods such as TreeStrap [Veness et al. 2009] train on many nodes of
 the search tree.
 
-**TD versus evolution.** Pollack and Blair [1998] showed that simple hill
-climbing in self-play could learn backgammon reasonably well, which suggests
-the game's dynamics do much of the work. Runarsson and Lucas compared
-coevolution with TD self-play in small-board Go [2005] and Othello [Lucas &
-Runarsson 2006]. TD learned faster, but coevolution sometimes reached
-better final players, depending on the setup. Hybrids that combine the two
-exist [Szubert et al. 2009] **[verify]**. We add a checkers comparison under
+**TD versus evolution.** Pollack and Blair [1998] learned a competitive
+backgammon evaluation with simple coevolutionary hill climbing. They argued
+that much of TD-Gammon's success came from the game's dynamics rather than
+from TD itself. Two direct comparisons came to different conclusions:
+- **Small-board Go** [Runarsson & Lucas 2005]: TD self-play learned faster
+  and in most cases reached a higher level than coevolution, given a
+  well-chosen step size.
+- **Othello** [Lucas & Runarsson 2006]: TD learned much faster, but
+  properly tuned coevolution learned better strategies.
+
+Hybrids that add TD learning inside coevolution beat either method alone
+in Othello [Szubert et al. 2009]. Which method wins thus depends on the
+game and the setup, which is why a controlled comparison for checkers is
+worth making. We add a checkers comparison under
 a frozen protocol, with equal budgets, held-out openings, multiple seeds
 and a fixed external yardstick.
 
 **Solved checkers.** Checkers is weakly solved: perfect play is a draw
-[Schaeffer et al. 2007], building on Chinook [Schaeffer et al. 1996]
-**[verify]**. Our aim is not to compete with such engines. It is to measure
+[Schaeffer et al. 2007], building on Chinook, the first program to win a
+human world championship title [Schaeffer et al. 1996]. Our aim is not to compete with such engines. It is to measure
 what learning methods extract from a fixed budget of games. We use an
 endgame database for 6-piece positions to measure endgame accuracy and,
 separately, in the showcase agent.
@@ -437,16 +449,21 @@ teaches:
 TD-Leaf therefore reaches its plateau within a few percent of the budget.
 Evolution keeps improving for longer but levels off much lower.
 Our result agrees with earlier findings that TD learns faster [Runarsson &
-Lucas 2005; Lucas & Runarsson 2006]. At this budget we see no sign that
-evolution catches up later: its curves are flat for the last half of
-training.
+Lucas 2005; Lucas & Runarsson 2006]. In Othello, well-tuned coevolution
+eventually learned better strategies than TD [Lucas & Runarsson 2006]. We
+see no sign of that here: at this budget the evolution curves are flat for
+the last half of training. Our TD-Leaf learns from self-play alone. That is
+worth noting, because Baxter et al. [2000] attributed KnightCap's success
+largely to playing on-line against varied opponents rather than to
+self-play.
 
 **Capacity.** The hidden layer pays off only when the learner can use it.
 Under evolution, the 341-parameter network was no better than the
 37-parameter one. Under TD-Leaf it added 0.10 and made the difference
-between being below the expert and being even with it. Blondie24 used a larger network
-in a different setup (a smaller population, deeper search and pure
-coevolution) **[verify]**, so our result does not contradict it. It does suggest that, at a fixed game budget, gradient
+between being below the expert and being even with it. Blondie24 used a much larger
+network (about 5,000 weights) in a different setup, with pure coevolution
+and evaluation against humans. Our result therefore does not contradict
+it. It does suggest that, at a fixed game budget, gradient
 signal rather than network size limits evolved checkers evaluators.
 
 **NEAT.** Starting minimal and growing did not help. NEAT finished below
@@ -495,16 +512,15 @@ main runs, with one documented deviation that did not affect any result.
 
 ## References
 
-**[verify all before submission]**
-
 - Baxter, J., Tridgell, A., & Weaver, L. (2000). Learning to play chess
   using temporal differences. *Machine Learning*, 40(3), 243–263.
+  doi:10.1023/A:1007634325138
 - Chellapilla, K., & Fogel, D. B. (1999). Evolving neural networks to play
   checkers without relying on expert knowledge. *IEEE Transactions on
-  Neural Networks*, 10(6), 1382–1391.
+  Neural Networks*, 10(6), 1382–1391. doi:10.1109/72.809083
 - Chellapilla, K., & Fogel, D. B. (2001). Evolving an expert checkers
   playing program without using human expertise. *IEEE Transactions on
-  Evolutionary Computation*, 5(4), 422–428.
+  Evolutionary Computation*, 5(4), 422–428. doi:10.1109/4235.942536
 - Fogel, D. B. (2002). *Blondie24: Playing at the Edge of AI*. Morgan
   Kaufmann.
 - Lucas, S. M., & Runarsson, T. P. (2006). Temporal difference learning
@@ -518,8 +534,9 @@ main runs, with one documented deviation that did not affect any result.
   628–640.
 - Samuel, A. L. (1959). Some studies in machine learning using the game of
   checkers. *IBM Journal of Research and Development*, 3(3), 210–229.
-- Schaeffer, J., Lake, R., Lu, P., & Bryant, M. (1996). Chinook: The world
+- Schaeffer, J., Lake, R., Lu, P., & Bryant, M. (1996). CHINOOK: The world
   man-machine checkers champion. *AI Magazine*, 17(1), 21–29.
+  doi:10.1609/aimag.v17i1.1208
 - Schaeffer, J., Burch, N., Björnsson, Y., Kishimoto, A., Müller, M., Lake,
   R., Lu, P., & Sutphen, S. (2007). Checkers is solved. *Science*,
   317(5844), 1518–1522.
@@ -529,11 +546,12 @@ main runs, with one documented deviation that did not affect any result.
   differences. *Machine Learning*, 3(1), 9–44.
 - Szubert, M., Jaśkowski, W., & Krawiec, K. (2009). Coevolutionary temporal
   difference learning for Othello. *IEEE Symposium on Computational
-  Intelligence and Games*, 104–111.
+  Intelligence and Games*, 104–111. doi:10.1109/CIG.2009.5286486
 - Tesauro, G. (1995). Temporal difference learning and TD-Gammon.
   *Communications of the ACM*, 38(3), 58–68.
 - Veness, J., Silver, D., Uther, W., & Blair, A. (2009). Bootstrapping from
-  game tree search. *Advances in Neural Information Processing Systems 22*.
+  game tree search. *Advances in Neural Information Processing Systems 22*,
+  1937–1945.
 
 ## Appendix A: Deviations and execution log
 
