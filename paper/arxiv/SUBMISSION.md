@@ -14,8 +14,7 @@ tarball compiles on its own with pdflatex, the way arXiv compiles it.
 2. **Zenodo (optional for v1, recommended).** Upload `runs/release/release-v1/`,
    then put the DOI in `main.tex` (`\def\zenododoi{10.5281/zenodo.NNNN}`) and
    rebuild. With the macro empty, the sentence about the archive is left out.
-3. **Read the PDF once yourself**, including the Acknowledgements (AI-use
-   statement). Edit anything you do not agree with.
+3. **Read the PDF once yourself**.
 
 ## Submission form
 
