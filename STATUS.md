@@ -304,3 +304,7 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
   better; Othello: TD faster, tuned coevolution better). Results reordered so
   figures appear 1-4 in order. Open: affiliation, target venue/format, study
   games, Zenodo upload (by the author).
+
+## 2026-11-23 arXiv version
+
+`paper/arxiv/` (LaTeX, natbib, 12 pages, 4 figures): `zsh paper/arxiv/build.sh` builds main.pdf and arxiv_upload.tar.gz (tarball checked to compile standalone). Checklist: `paper/arxiv/SUBMISSION.md`. Human games deferred to v2; Zenodo DOI via `\zenododoi`.

@@ -1,0 +1,654 @@
+\pdfoutput=1
+% arXiv source. Build: latexmk -pdf main.tex   (or: zsh build.sh, which also packs the upload tarball)
+\documentclass[11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[authoryear,round]{natbib}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{xurl}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=1pt,topsep=3pt}
+
+% ---- Release links (edit before submission) -------------------------------
+\newcommand{\repourl}{https://github.com/benasphy/Checkers_Using_NEAT}
+\def\zenododoi{}   % e.g. 10.5281/zenodo.1234567 once the archive is uploaded
+% ---------------------------------------------------------------------------
+
+\newcommand{\TD}{TD-Leaf($\lambda$)}
+
+\title{Temporal-Difference Learning versus Neuroevolution for Checkers
+Evaluation Functions: A Preregistered Comparison at Equal Game Budget}
+\author{Biniam Daniel Nure\\
+Independent Researcher\\
+\texttt{}}
+\date{}
+
+\hypersetup{
+  pdftitle={Temporal-Difference Learning versus Neuroevolution for Checkers Evaluation Functions},
+  pdfauthor={Biniam Daniel Nure}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Blondie24 showed that coevolution can learn a checkers evaluation function
+without expert knowledge; temporal-difference (TD) self-play is the main
+alternative. In Go and Othello, controlled comparisons gave mixed results,
+and for checkers there is none: the known programs differ in search depth,
+game budget and network all at once. We compared the two families under a
+preregistered protocol with one engine, one search depth and the same budget
+of 1,344,000 training games per run. Five conditions were run with 10
+independent seeds each: evolution with a linear network, evolution with a
+fixed hidden-layer (``skip'') network, NEAT topology evolution, and
+\TD{} with the linear and skip networks. The primary endpoint was the final
+network's score against a fixed hand-crafted expert evaluation at equal
+search depth on 78 held-out three-move ballot openings. \TD{} beat evolution
+with both networks: $+0.24$ with the linear network (95\% CI 0.19--0.30) and
+$+0.35$ with the skip network (0.28--0.43), Hedges' $g > 4$. NEAT scored
+lower than fixed-topology evolution ($-0.11$). The hidden layer helped
+\TD{} but not evolution (interaction $+0.11$). All four confirmatory
+hypotheses survived Holm correction, and permutation tests agreed. The best
+condition played even with the expert evaluation (score 0.54; $+1$ Elo in a
+round robin). Secondary analyses show that evolved evaluators gain against
+the expert as search deepens while \TD{} evaluators do not, and that all
+learned evaluators make more 6-piece endgame errors than the expert. Code,
+all 50 trained networks and all evaluation games are released.
+\end{abstract}
+
+% ===========================================================================
+\section{Introduction}
+
+Learning a game's evaluation function from play alone is one of the oldest
+problems in machine learning. Samuel's checkers player already tuned a linear
+evaluation by comparing it with deeper search \citep{samuel1959}. Forty years
+later, Chellapilla and Fogel's Blondie24 used coevolution to evolve the
+weights of a neural network that reached expert-level human ratings on an
+internet checkers server \citep{chellapilla1999,chellapilla2001,fogel2002}.
+In parallel, temporal-difference learning \citep{sutton1988} produced
+TD-Gammon \citep{tesauro1995}, and its extension to search, \TD{}
+\citep{baxter2000}, learned chess evaluations during play.
+
+The two families learn from very different signals. Evolution gets one
+number per game, the result, and spreads it over a population. \TD{} gets a
+training signal at every position, from the difference between successive
+search values. Where the two have been compared directly, in small-board Go
+and Othello \citep{runarsson2005,lucas2006}, neither won everywhere: the
+answer depended on the game, the network and the setup. For checkers, the
+game where neuroevolution is best known, we know of no controlled
+comparison. Blondie24 and TD-based checkers programs differ in search depth,
+game budget, network, opening handling and evaluation opponents all at once.
+
+This paper isolates the learning method. All conditions share:
+\begin{itemize}
+  \item the same engine, features and search depth (alpha-beta at depth 4);
+  \item the same game budget (1,344,000 training games per run);
+  \item the same two networks: a 37-parameter linear network and a
+        341-parameter network with one hidden layer and direct input-to-output
+        connections;
+  \item the same evaluation, with no champion selection: the network at the
+        end of training is evaluated once, on held-out openings, against a
+        fixed hand-crafted evaluation.
+\end{itemize}
+We also test NEAT \citep{stanley2002}, which evolves the network structure,
+against fixed-topology evolution. The design, hypotheses, analysis and code
+were frozen and tagged before the main runs started.
+
+Our contributions are:
+\begin{enumerate}
+  \item A preregistered, equal-budget comparison of \TD{} self-play,
+        fixed-topology evolution and NEAT for checkers evaluation functions,
+        with 10 seeds per condition (50 runs) and held-out test openings.
+  \item Large and robust effects. \TD{} beats evolution by 0.24--0.35 in
+        score against the expert. NEAT is worse than fixed topologies.
+        Network capacity pays off only under \TD{}.
+  \item Secondary evidence on depth transfer, endgame accuracy and
+        round-robin ratings, which shows how the learned evaluators differ
+        beyond the primary score.
+  \item An open engine (Rust, with a Python interface), a 6-piece endgame
+        database builder, the evaluation suite, all 50 trained networks and
+        all evaluation games (see Code and data availability).
+\end{enumerate}
+
+% ===========================================================================
+\section{Related work}
+
+\paragraph{Evolving checkers players.}
+\citet{chellapilla1999} evolved the weights of a fixed feed-forward network
+by coevolution, using only the raw board and the piece difference as
+inputs. The later network, Blondie24, added a spatial preprocessing layer of
+91 nodes, one per overlapping square sub-board, and had about 5,000 weights;
+the piece difference was fed directly to the output. After a little more
+than 800 generations, played with a shallow minimax search during evolution,
+it reached expert level against human opponents on an internet server
+\citep{chellapilla2001,fogel2002}. Its strength was measured against humans,
+and its game budget was not compared with other learning methods. NEAT
+\citep{stanley2002} evolves both topology and weights, starting from minimal
+networks. It has been applied to board games, but we know of no equal-budget
+test against fixed topologies in checkers.
+
+\paragraph{Temporal-difference learning in games.}
+TD($\lambda$) \citep{sutton1988} learns by moving each position's value
+towards later values. TD-Gammon \citep{tesauro1995} learned backgammon by
+self-play with a shallow search. \TD{} \citep{baxter2000} applies the update
+to the leaf of the principal variation found by minimax search, so the
+learned values match the values the search uses. Later methods such as
+TreeStrap \citep{veness2009} train on many nodes of the search tree.
+
+\paragraph{TD versus evolution.}
+\citet{pollack1998} learned a competitive backgammon evaluation with simple
+coevolutionary hill climbing, and argued that much of TD-Gammon's success
+came from the dynamics of the game rather than from TD itself. Two direct
+comparisons came to different conclusions. In small-board Go
+\citep{runarsson2005}, TD self-play learned faster and in most cases reached
+a higher level than coevolution, given a well-chosen step size. In Othello
+\citep{lucas2006}, TD learned much faster, but properly tuned coevolution
+learned better strategies. Hybrids that add TD learning inside coevolution
+beat either method alone in Othello \citep{szubert2009}. Which method wins
+thus depends on the game and the setup, which is why a controlled
+comparison for checkers is worth making. We add one under a frozen protocol,
+with equal budgets, held-out openings, multiple seeds and a fixed external
+yardstick.
+
+\paragraph{Solved checkers.}
+Checkers is weakly solved: perfect play is a draw \citep{schaeffer2007},
+building on Chinook, the first program to win a human world championship
+title \citep{schaeffer1996}. Our aim is not to compete with such engines but
+to measure what learning methods extract from a fixed budget of games. We
+use a 6-piece endgame database to measure endgame accuracy and, separately,
+in the showcase agent.
+
+% ===========================================================================
+\section{Methods}
+
+The full protocol (\texttt{PREREGISTRATION.md}, version main-v1) was frozen
+and tagged in the code repository as \texttt{prereg-main-v1} on 2026-10-23,
+before any main run started. We summarise it here.
+
+\subsection{Game, engine and search}
+
+We use American checkers ($8\times8$, forced captures, men capture forward
+only, kings move and capture in all directions). A game is a draw after 40
+moves without a capture or a man move, or after threefold repetition.
+Training games are capped at 150 plies and evaluation games at 200 plies
+(draw, never adjudicated). The engine is written in Rust and called from
+Python. Its pruned search is tested to return the exact minimax value, and
+its network outputs match a Python reference to $10^{-12}$. All players use
+alpha-beta search at depth 4 in training, with capture and single-reply
+extensions.
+
+\subsection{Evaluation networks}
+
+The 36 inputs are the 32 playable squares from the point of view of the side
+to move (men $\pm1$, kings $\pm1.3$) and the four piece counts divided by 12.
+The output is $\tanh(2.5z)$, scaled to $\pm600$ search units.
+\begin{itemize}
+  \item \textbf{Linear:} $36\to1$, 37 parameters.
+  \item \textbf{Skip:} $36\to8$ tanh hidden units $\to1$, plus direct
+        input-to-output connections; 341 parameters. Like the Blondie24
+        network it has a direct path from the inputs to the output; unlike
+        Blondie24 it has a single small hidden layer and no spatial
+        preprocessing layer.
+  \item \textbf{NEAT:} starts as the linear network. Mutations can add nodes
+        (probability 0.15) and connections (0.35) but never delete them; in
+        pilots, deletion disconnected input squares. NEAT networks are
+        uncapped: final champions had 406--566 parameters (median 445).
+\end{itemize}
+Weights are initialised small ($\mathcal{N}(0,0.1)$ for \TD{}, and as in the
+configuration files for evolution) so that tanh does not saturate at the
+start. In early pilots, large initial weights saturated 63--80\% of
+positions and blocked learning.
+
+\subsection{Learners}
+
+\paragraph{Evolution} (fixed-topology linear and skip, and NEAT; neat-python
+with structural mutation disabled for the fixed topologies). Population 96,
+speciation, elitism 2, survival threshold 0.2. Each genome plays 14 games per
+generation: 4 peer pairings, 2 hall-of-fame champions (archive of up to 30),
+and anchor games against a random mover (1 pair) and a 1-ply material player
+(2 pairs). Each pairing is played with both colours from the 32 training
+openings. Fitness is shaped: any win beats any draw, which beats any loss,
+and draws are ranked by material. A run lasts 1,000 generations, i.e.\
+1,344,000 games.
+
+\paragraph{\TD{}} (self-play). $\lambda=0.7$, constant learning rate
+$10^{-3}$, mini-batches of 28 games, 2 random opening plies after a training
+opening. The update target is the value of the leaf of the principal
+variation of the depth-4 search. The budget is 1,344,000 games, logged in
+``generations'' of 1,344 games for alignment with evolution.
+
+Hyperparameters were set in pilots (seeds 0--2, excluded from the analysis)
+and then frozen. Neither learner was tuned against the test openings or the
+expert evaluation.
+
+\subsection{Conditions, seeds and champions}
+
+There are five conditions: \texttt{evo\_linear}, \texttt{evo\_skip},
+\texttt{evo\_neat}, \texttt{td\_linear} and \texttt{td\_skip}, each with 10
+seeds (100--109), for 50 runs in total. The champion of a run is the network
+at the end of training: evolution's best-fitness genome of the last
+generation, or \TD{}'s final weights. There is no selection by probes, and
+the run is the unit of analysis.
+
+\subsection{Openings and data partitions}
+
+\begin{itemize}
+  \item \textbf{Training openings:} 32 frozen four-ply positions, used for
+        training games only.
+  \item \textbf{Ballots:} the 156 three-move ballots of the American Checkers
+        Federation, split into two halves of 78 by a frozen hash (stratified
+        by first move). The \emph{dev} half was used only for monitoring
+        during training. The \emph{test} half was used once, by the final
+        evaluation, after all 50 runs had finished and the evaluation and
+        analysis code had been committed.
+  \item \textbf{Endgame set:} 2,000 critical 6-piece positions (seed 2026),
+        with values from our own 6-piece database (pure rules).
+\end{itemize}
+
+\subsection{Reference players}
+
+The \textbf{expert} is a hand-crafted evaluation written before the main runs
+and never tuned against learned networks. It includes material (king 135,
+man 100), trading down when ahead, advancement, back rank and bridge, centre
+control, king centralisation, mobility, runaway men and endgame terms. The
+\textbf{basic} player is a material-and-position evaluation, the engine's
+benchmark. At depth 4 the expert scores 0.79 against the basic player on the
+dev openings.
+
+\subsection{Endpoints and analysis}
+
+\paragraph{Primary endpoint.} Each champion's score against the expert at
+depth 4 on the 78 test ballots, playing both colours (156 games; win 1,
+draw $\tfrac12$, loss 0).
+
+\paragraph{Hypotheses.}
+\begin{itemize}
+  \item \textbf{H1a:} TD-linear $>$ EVO-linear (one-sided).
+  \item \textbf{H1b:} TD-skip $>$ EVO-skip (one-sided).
+  \item \textbf{H2:} EVO-NEAT $\neq$ EVO-skip (two-sided).
+  \item \textbf{H3:} (TD-skip $-$ TD-linear) $-$ (EVO-skip $-$ EVO-linear)
+        $>0$ (one-sided).
+\end{itemize}
+Each test is a Welch $t$-test on per-run scores. H3 uses the standard error
+of the contrast from the four cell variances, with Welch--Satterthwaite
+degrees of freedom. The four tests are Holm-corrected at $\alpha=0.05$. As a
+robustness check we ran permutation tests with 100,000 resamples. No runs
+were removed.
+
+\paragraph{Secondary analyses} (estimation only):
+(1)~depth transfer: each champion against the expert at equal depth 2, 4, 6
+and 8, with a per-run slope; (2)~a round robin of all 50 champions plus the
+expert and basic players at depth 4, fitted with a Bradley--Terry model (Elo
+scale, expert $=0$) with a bootstrap over openings; (3)~6-piece endgame move
+error at depth 4; (4)~learning curves; (5)~compute; (6)~NEAT against its
+starting topology (linear).
+
+% ===========================================================================
+\section{Results}
+
+The final evaluation played 230,256 games on the test openings. No match was
+incomplete.
+
+\subsection{Primary endpoint and confirmatory tests}
+
+Table~\ref{tab:primary} and Figure~\ref{fig:primary} give the final
+champions' scores against the expert on the test openings, and
+Table~\ref{tab:tests} the confirmatory tests.
+
+\begin{table}[t]
+\centering
+\caption{Score against the expert at depth 4 on the test openings
+($n=10$ runs per condition, 156 games per run).}
+\label{tab:primary}
+\begin{tabular}{lcc}
+\toprule
+Condition & Mean & 95\% CI \\
+\midrule
+\TD{}, skip       & 0.537 & [0.476, 0.598] \\
+\TD{}, linear     & 0.438 & [0.418, 0.458] \\
+Evolution, linear & 0.195 & [0.143, 0.247] \\
+Evolution, skip   & 0.183 & [0.133, 0.233] \\
+Evolution, NEAT   & 0.075 & [0.034, 0.117] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\linewidth]{fig_primary.pdf}
+\caption{Primary endpoint: score of each final champion against the expert
+at depth 4 on the 78 held-out test openings, both colours (156 games per
+champion). Small marks: the 10 runs per condition. Large mark and bar:
+condition mean and 95\% $t$-interval; number at right: mean. Dashed line:
+even with the expert (0.5). Colour encodes the learning method (\TD{} blue,
+evolution orange); marker encodes the network.}
+\label{fig:primary}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Confirmatory tests (Welch $t$-tests on per-run scores). All four
+reject $H_0$ after Holm correction; $g$ is Hedges' $g$. The permutation tests (100,000
+resamples) reach the same decisions.}
+\label{tab:tests}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccccc}
+\toprule
+Hypothesis & Estimate & 95\% CI & $g$ & $t$ (df) & $p$ & $p$ (Holm) & Perm.\ $p$ (Holm) \\
+\midrule
+H1a TD-lin $-$ EVO-lin    & $+0.243$ & [0.189, 0.297]     & 4.22    & 9.86 (11.6)    & $<$0.0001 & $<$0.0001 & 0.0001 \\
+H1b TD-skip $-$ EVO-skip  & $+0.354$ & [0.281, 0.428]     & 4.34    & 10.14 (17.3)   & $<$0.0001 & $<$0.0001 & $<$0.0001 \\
+H2 NEAT $-$ EVO-skip      & $-0.107$ & [$-0.168$, $-0.047$] & $-1.60$ & $-3.74$ (17.4) & 0.0016 & 0.0031 & 0.0053 \\
+H3 interaction            & $+0.111$ & [0.024, 0.199]     & 1.65    & 2.60 (28.3)    & 0.0073 & 0.0073 & 0.0057 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{H1 (learning method).} \TD{} beat evolution with both networks,
+by large margins: $+0.24$ with the linear network and $+0.35$ with the skip
+network. Every \TD{} run scored higher than every evolution run with the
+same network (Figure~\ref{fig:primary}).
+
+\paragraph{H2 (topology evolution).} NEAT scored 0.11 lower than
+fixed-topology evolution with the skip network. It also scored 0.12 lower
+than the linear network it started from (secondary; 95\% CI $-0.18$ to
+$-0.06$, $p=0.0008$), even though its networks grew to a median of 445
+parameters.
+
+\paragraph{H3 (capacity $\times$ method).} Adding the hidden layer helped
+\TD{} ($+0.10$) but did nothing for evolution ($-0.01$). The difference,
+$+0.11$, is the preregistered interaction.
+
+\subsection{Learning curves}
+
+All 50 runs learned: every run passed the learning gate (score $\ge0.9$
+against a random mover and $\ge0.3$ against the 1-ply material player, on the
+dev openings) within its first 30 equivalent generations
+(Figure~\ref{fig:learning}). \TD{} rose almost at once, passing 0.45 against
+the expert within the first ${\sim}$40,000 games. TD-linear then stayed flat
+at about 0.45, while TD-skip kept improving slowly and passed 0.5 after
+about 0.8\,M games. Evolution improved slowly over the first ${\sim}$0.4\,M
+games and then levelled off, at about 0.25 for linear and skip and about
+0.11 for NEAT. Evolution's spread across seeds was much larger than
+\TD{}'s.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\linewidth]{fig_learning.pdf}
+\caption{Learning curves: training-probe score against the expert at depth
+4 on the 78 dev openings (156 games per probe, every 6,720 games), against
+training games. Line: mean of 10 seeds (5-probe moving average); band:
+$\pm1$ SD over seeds. All methods have the same budget of 1.344\,M games.}
+\label{fig:learning}
+\end{figure}
+
+\subsection{Round-robin ratings}
+
+The depth-4 round robin among all 52 players (Figure~\ref{fig:elo}) gives
+the same order: TD-skip $+1$ Elo (95\% CI $-6$ to $+8$), even with the
+expert; TD-linear $-88$; the basic hand-crafted evaluation $-140$;
+evolution linear $-221$; evolution skip $-235$; NEAT $-377$. Both \TD{}
+conditions rate above the basic hand-crafted evaluation; no evolution
+condition does.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\linewidth]{fig_elo.pdf}
+\caption{Round-robin ratings: Bradley--Terry ratings (Elo scale, expert $=0$)
+from the depth-4 round robin among all 50 champions and the two hand-crafted
+players on the test openings. Per-condition values are the mean of the 10
+runs. Brackets: 95\% intervals from a bootstrap over openings (narrower than
+the markers).}
+\label{fig:elo}
+\end{figure}
+
+\subsection{Depth transfer}
+
+All champions were trained at depth 4. When both players search deeper
+(Figure~\ref{fig:depth}), evolved evaluators gain steadily against the
+expert, with per-ply slopes of $+0.026$ for evolution linear (95\% CI
+0.017--0.034), $+0.031$ for evolution skip and $+0.026$ for NEAT. \TD{}
+evaluators do not gain: TD-linear $-0.015$ (CI $-0.021$ to $-0.009$),
+TD-skip $-0.005$ (CI $-0.013$ to $+0.003$). At depth 8 the gap between the
+methods narrows from about 0.3 to about 0.2, but it does not close.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\linewidth]{fig_depth.pdf}
+\caption{Depth transfer: score against the expert when both players search
+to the same depth (2, 4, 6, 8 plies), test openings. Points: condition
+means; bars: 95\% $t$-intervals over the 10 runs (offset horizontally for
+legibility).}
+\label{fig:depth}
+\end{figure}
+
+\subsection{Endgame accuracy}
+
+On 2,000 critical 6-piece positions at depth 4, every learned evaluator chose
+a non-optimal move more often than both hand-crafted ones
+(Table~\ref{tab:endgame}). The method ranking matches the primary endpoint,
+but the margins are smaller.
+
+\begin{table}[t]
+\centering
+\caption{6-piece endgame error rate at depth 4 (fraction of 2,000 critical
+positions where the chosen move is not value-optimal; lower is better). CIs
+are over the 10 runs of each condition.}
+\label{tab:endgame}
+\begin{tabular}{lcc}
+\toprule
+Player & Error rate & 95\% CI \\
+\midrule
+Expert            & 0.047 & -- \\
+Basic             & 0.063 & -- \\
+\TD{}, skip       & 0.071 & [0.068, 0.075] \\
+\TD{}, linear     & 0.074 & [0.072, 0.077] \\
+Evolution, linear & 0.090 & [0.081, 0.098] \\
+Evolution, skip   & 0.104 & [0.087, 0.122] \\
+Evolution, NEAT   & 0.133 & [0.100, 0.167] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Compute}
+
+All runs used one laptop (Intel i9-9880H, 8 cores, 16\,GB RAM). Median wall
+time per run was 1.6\,h for evolution linear, 2.5\,h for evolution skip,
+3.4\,h for NEAT, 2.5\,h for TD-linear and 5.5\,h for TD-skip; the 50 runs
+took about 155\,h in total. \TD{} with the skip network was the slowest
+condition per game. All methods searched a similar number of nodes per move
+in evaluation (about 640--730 at depth 4), so the differences in strength
+are not due to search effort.
+
+% ===========================================================================
+\section{Exploratory: a showcase agent for human play}
+\label{sec:showcase}
+
+This section was preregistered as exploratory and is not part of the
+confirmatory analysis.
+
+\paragraph{Choosing the network.} We chose the showcase network on the dev
+openings only. The three TD-skip runs with the best late training-probe
+scores each played the expert at depth 8, with both sides probing the
+6-piece database (156 games each; Table~\ref{tab:showcase}). Run s102 was
+selected.
+
+\begin{table}[t]
+\centering
+\caption{Showcase selection on the dev openings: TD-skip runs against the
+expert at depth 8, both sides with the 6-piece database (156 games each).}
+\label{tab:showcase}
+\begin{tabular}{lcccc}
+\toprule
+Run & Score & Wins & Draws & Losses \\
+\midrule
+s102 & 0.644 & 63 & 75 & 18 \\
+s103 & 0.628 & 60 & 76 & 20 \\
+s107 & 0.619 & 59 & 75 & 22 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Timed play.} At 1\,s per move, both sides with the database, s102
+scored 0.519 (40 wins, 82 draws, 34 losses) against the expert, i.e.\ even.
+The network evaluates about 20--40\% fewer nodes per second than the
+expert; both reach depth 10--11 in one second.
+
+\paragraph{Human play.} The agent runs in a local web application with two
+strong levels: \emph{Hard} (1\,s per move plus the database) and
+\emph{Master} (5\,s per move plus the database). In informal pilot games,
+volunteers including a strong local player played 8 complete games at Hard,
+and the program won all 8; a further 9 games were abandoned. The application
+allowed take-backs in these games, and they are not analysed further. A
+study with consented games, no take-backs and a protocol fixed before
+collection (at least 10 players and 30 counted games) is under way and will
+be reported in a revised version of this paper.
+
+% ===========================================================================
+\section{Discussion}
+
+\paragraph{Why \TD{} wins at equal budget.} The difference is how much each
+game teaches. \TD{} gets a correction at every position of every game, so
+all 1.34\,M games train one network directly. Evolution turns each game into
+one result: it spreads 14 games per generation over each of 96 genomes and
+ranks them with a noisy fitness score. \TD{} therefore reaches its plateau
+within a few percent of the budget, while evolution keeps improving for
+longer but levels off much lower. This agrees with earlier findings that TD
+learns faster \citep{runarsson2005,lucas2006}. In Othello, well-tuned
+coevolution eventually learned better strategies than TD \citep{lucas2006};
+we see no sign of that here, as the evolution curves are flat for the last
+half of training. Our \TD{} learns from self-play alone. That is worth
+noting, because \citet{baxter2000} attributed KnightCap's success largely to
+playing on-line against varied opponents rather than to self-play.
+
+\paragraph{Capacity.} The hidden layer pays off only when the learner can
+use it. Under evolution, the 341-parameter network was no better than the
+37-parameter one. Under \TD{} it added 0.10 and made the difference between
+being below the expert and being even with it. Blondie24 used a much larger
+network (about 5,000 weights) in a different setup, with pure coevolution
+and evaluation against humans, so our result does not contradict it. It
+does suggest that, at a fixed game budget, the learning signal rather than
+network size limits evolved checkers evaluators.
+
+\paragraph{NEAT.} Starting minimal and growing did not help: NEAT finished
+below both fixed topologies, including the linear network it started from.
+One likely reason is that structural innovation splits the population into
+species and spreads an already small number of games per genome even
+thinner. Our NEAT settings (add-only mutations, chosen to avoid
+disconnecting inputs) are one configuration, and we do not claim that NEAT
+cannot work for checkers.
+
+\paragraph{Depth transfer.} Evolved evaluators gain as search deepens, while
+\TD{} evaluators stay flat or lose a little. One explanation is that \TD{}
+fits its values to the leaves of a depth-4 search, so its evaluation is
+tuned to that horizon, whereas the weaker evolved evaluators benefit more
+when deeper search corrects their errors, as hand-crafted evaluations do.
+This is exploratory and needs a direct test, for example training \TD{} at
+several depths.
+
+\paragraph{Limitations.}
+\begin{itemize}
+  \item \textbf{One yardstick.} The expert evaluation is our own. It was
+        fixed before the main runs and never tuned against learned networks,
+        but it is not an independent strong engine. Ratings against
+        established programs would place the results on an external scale.
+  \item \textbf{One budget, one depth, one setting per learner.} At a much
+        larger budget the ranking could change. Hyperparameters came from
+        short pilots, so a better-tuned evolution setup could narrow the
+        gap. Given the size of the effects ($g>4$) and the flat evolution
+        curves, we think it unlikely to reverse H1.
+  \item \textbf{Fitness design.} Our evolution uses shaped fitness, a hall of
+        fame and anchor opponents. Pure coevolution as in Blondie24 might
+        behave differently.
+  \item \textbf{Endgame values} follow pure rules, without the 40-move or
+        repetition draws.
+  \item \textbf{Preregistration} is a dated tag in our own repository, not an
+        entry in an independent registry.
+  \item \textbf{Human games} are so far informal and anecdotal.
+\end{itemize}
+
+% ===========================================================================
+\section{Conclusion}
+
+At an equal budget of 1.34\,M games, with the same search, features and
+networks, \TD{} self-play learned much stronger checkers evaluation
+functions than evolution. Topology evolution with NEAT made things worse,
+and the extra capacity of a hidden layer helped only \TD{}. The best learned
+evaluator plays even with a carefully hand-crafted one at equal depth and,
+combined with deeper search and an endgame database, was hard to beat in our
+first informal human games. All results come from a protocol frozen before
+the main runs, with one documented deviation that did not affect any result
+(Appendix~\ref{app:deviations}).
+
+% ===========================================================================
+\section*{Code and data availability}
+\label{sec:availability}
+\addcontentsline{toc}{section}{Code and data availability}
+
+The engine, experiment scripts, frozen configurations, preregistration
+(tag \texttt{prereg-main-v1}) and paper sources are available at
+\url{\repourl} (tag \texttt{release-v1}).%
+\ifx\zenododoi\empty
+\else
+{} An archived release with all 50 trained networks, training logs and all
+230,256 evaluation games is available at
+\href{https://doi.org/\zenododoi}{doi:\zenododoi}.%
+\fi
+{} The code is released under the MIT license.
+
+\section*{Acknowledgements}
+
+We thank the volunteers who played against the program. Generative AI tools
+(Anthropic's Claude) were used to assist with writing code and drafting
+text; the author reviewed all code, results and text and takes full
+responsibility for the content of the paper.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+% ===========================================================================
+\appendix
+
+\section{Deviations and execution log}
+\label{app:deviations}
+
+\begin{enumerate}
+  \item \textbf{Accidental test-ballot games with throwaway networks
+        (2026-10-23), before any main-run champion existed.} A smoke test of
+        the evaluation script played 3,360 games on the test ballots between
+        six throwaway 2-generation networks and the reference players. The
+        output was deleted unread, and the guard that should have blocked
+        this was fixed (see \texttt{PREREGISTRATION.md}, Deviations).
+  \item \textbf{Interruptions.} The campaign was paused several times by the
+        operator and resumed from per-generation checkpoints, as the protocol
+        allows. Once, run \texttt{td\_skip\_s109} stopped at generation
+        ${\sim}785$ because the disk was full (from unrelated files). Its
+        checkpoint was intact, and it resumed from there. No run was
+        restarted from scratch, and no run was excluded.
+\end{enumerate}
+
+\section{Reproduction}
+
+\begin{itemize}
+  \item Training: \texttt{zsh experiments/main\_runs.sh}
+  \item Evaluation: \texttt{python3 experiments/main\_eval.py -{}-split test}
+  \item Analysis: \texttt{python3 experiments/main\_analysis.py runs/main\_eval}
+  \item Figures: \texttt{python3 paper/make\_figures.py}
+  \item Showcase: \texttt{python3 experiments/showcase\_select.py} and
+        \texttt{python3 play.py}
+\end{itemize}
+
+\end{document}
