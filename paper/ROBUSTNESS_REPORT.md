@@ -77,3 +77,17 @@ Paired by opening (mean over the 10 runs per condition, both colours):
 | td_skip vs evo_linear | 78 | 0 | 0 |
 | td_linear vs evo_skip | 78 | 0 | 0 |
 
+## D External engine: Cake 1.22, book off (dev ballots, our depth 4)
+
+Cake searches odd nominal depths only (plus its own extensions); requested depth 2 equals depth 3, so only 1 and 3 are shown.
+
+| Player | n | vs Cake d1 | 95% CI | W-D-L | vs Cake d3 | 95% CI | W-D-L |
+|---|---|---|---|---|---|---|---|
+| expert | 1 | 0.830 |  | 109-41-6 | 0.346 |  | 19-70-67 |
+| basic | 1 | 0.657 |  | 72-61-23 | 0.189 |  | 5-49-102 |
+| evo_linear | 10 | 0.651 | [0.579, 0.723] | 717-596-247 | 0.149 | [0.114, 0.183] | 59-346-1155 |
+| evo_skip | 10 | 0.626 | [0.556, 0.696] | 660-634-266 | 0.157 | [0.121, 0.193] | 80-330-1150 |
+| evo_neat | 10 | 0.396 | [0.324, 0.469] | 302-633-625 | 0.062 | [0.025, 0.098] | 22-148-1390 |
+| td_linear | 10 | 0.786 | [0.762, 0.810] | 969-515-76 | 0.334 | [0.301, 0.368] | 178-687-695 |
+| td_skip | 10 | 0.883 | [0.852, 0.915] | 1226-304-30 | 0.459 | [0.388, 0.531] | 304-825-431 |
+

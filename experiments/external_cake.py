@@ -10,7 +10,9 @@ Every game: one dev ballot, both colours, 200-ply cap, same draw rules as the
 main evaluation (threefold repetition, 40-move rule via the game object).
 Our side moves with ``checkers_rs.Agent.best_move`` (fixed depth, seeded
 tie-breaking); Cake searches to a fixed nominal depth (its own extensions
-apply, so its depth is not comparable to ours). Each Cake move is checked
+apply, so its depth is not comparable to ours). Cake deepens in odd steps
+(1, 3, 5, ...) and stops at the first step >= the requested depth, so
+requested depths 2 and 3 run the same search. Each Cake move is checked
 against our legal-move list and must match exactly one legal move.
 
     python3 experiments/external_cake.py --lib <libcake.dylib> --cake-depths 2,4,6

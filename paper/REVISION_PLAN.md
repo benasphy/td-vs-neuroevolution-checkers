@@ -109,7 +109,7 @@ Found: Cake 1.22 (Martin Fierz, GPL fork in github.com/hungerburg/capers, commit
 depth-based search, 4-piece database. Built as a shared library with the book stubbed out:
 `clang -O2 -fPIC -shared -w -DSYS_UNIX -DVERSION=1.22 -DDBINI=\"<dir>/db.ini\" -I cake -o libcake.dylib cakewrap.c cake/cakepp.c cake/db.c cake/movegen.c`
 (wrapper `cakewrap.c` defines `cw_move` and empty `booklookup`/`initbook`). Driver:
-`experiments/external_cake.py`. **Not yet run: running the downloaded engine needs the user's OK.**
+`experiments/external_cake.py`. **DONE 2026-11-25** (user OK): 24,336 games, all 50 champions + expert + basic vs Cake depths 1-3 on dev ballots; results in `paper/ROBUSTNESS_REPORT.md` (D). Cake depth 2 == depth 3 (odd-step deepening).
 
 Look for an open-source English-checkers engine that builds on macOS with a
 fixed-depth mode. If found: a few hundred games of TD-skip s102 and the expert

@@ -291,12 +291,52 @@ def exploratory(report, results):
     report += lines
 
 
+# --------------------------------------------------------------------------- D
+def cake(report, results):
+    path = Path("runs/external_cake/games.jsonl")
+    rows = read_jsonl(path)
+    if not rows:
+        return
+    # Cake deepens in odd steps (1, 3, 5, ...) and stops at the first step >= the
+    # requested depth, so requested depths 2 and 3 are the same search: report 1, 3.
+    groups = ("expert", "basic") + CONDITIONS
+    lines = ["## D External engine: Cake 1.22, book off (dev ballots, our depth 4)", "",
+             "Cake searches odd nominal depths only (plus its own extensions); requested "
+             "depth 2 equals depth 3, so only 1 and 3 are shown.", "",
+             "| Player | n | vs Cake d1 | 95% CI | W-D-L | vs Cake d3 | 95% CI | W-D-L |",
+             "|---|---|---|---|---|---|---|---|"]
+    res = {}
+    for g in groups:
+        cells = []
+        for d in (1, 3):
+            sel = [r for r in rows if r["condition"] == g and r["cake_depth"] == d]
+            per = defaultdict(list)
+            for r in sel:
+                per[r["player"]].append(r["score"])
+            pm = [float(np.mean(v)) for v in per.values()]
+            w = sum(r["score"] == 1 for r in sel)
+            dr = sum(r["score"] == 0.5 for r in sel)
+            if len(pm) > 1:
+                m, ci = ci_mean(pm)
+                ci_s = f"[{ci[0]:.3f}, {ci[1]:.3f}]"
+            else:
+                m, ci, ci_s = pm[0], None, ""
+            cells.append((m, ci_s, f"{w}-{dr}-{len(sel) - w - dr}", len(pm)))
+            res.setdefault(g, {})[f"d{d}"] = {"mean": m, "ci95": ci, "runs": pm,
+                                               "wdl": [w, dr, len(sel) - w - dr]}
+        lines.append(f"| {g} | {cells[0][3]} | " + " | ".join(
+            f"{m:.3f} | {ci} | {wdl}" for m, ci, wdl, _ in cells) + " |")
+    lines.append("")
+    results["cake"] = res
+    report += lines
+
+
 def main() -> int:
     report = ["# Robustness checks (exploratory, NOT preregistered)", "",
               "Requested by reviewers; specified in paper/REVISION_PLAN.md (B1-B4) on "
               "2026-11-25, after the main results.", ""]
     results = {}
-    for part in (devcap, newset, popsample, bootstrap, exploratory):
+    for part in (devcap, newset, popsample, bootstrap, exploratory, cake):
         part(report, results)
     ROOT.mkdir(parents=True, exist_ok=True)
     (ROOT / "report.md").write_text("\n".join(report) + "\n")
