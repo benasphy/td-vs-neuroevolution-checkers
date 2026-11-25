@@ -308,3 +308,7 @@ summary `python3 experiments/phase0_summary.py runs/tdleaf/d4 --window 10`.
 ## 2026-11-23 arXiv version
 
 `paper/arxiv/` (LaTeX, natbib, 12 pages, 4 figures): `zsh paper/arxiv/build.sh` builds main.pdf and arxiv_upload.tar.gz (tarball checked to compile standalone). Checklist: `paper/arxiv/SUBMISSION.md`. Human games deferred to v2; Zenodo DOI via `\zenododoi`.
+
+## 2026-11-25 Revision A (reviewer comments, text/analysis only)
+
+`paper/arxiv/main.tex` is now the paper source of truth (`paper/manuscript.md` is the older draft 1). Done per `paper/REVISION_PLAN.md` section A: 18 games/genome, anchor share 43 %, TD-Leaf equations, hyperparameter + pilot tables, architecture figure, expert appendix, timeline appendix with SHAs, depth W/D/L table, endgame definitions + reference CIs (claim vs basic softened), dev/test gap = 150-vs-200 ply cap, 230,256 breakdown, compute table, 6 new verified references, informal human paragraph cut, affiliation AAU CS (no email). New facts: evolution played 1,343,424 games (gens 0-1 smaller hall of fame), total run time 191.4 h (not 155 h), H3 on logit scale t=1.66 df 23.1 one-sided p=0.055 (not significant; reported). Title keeps "Preregistered" (user decision; remind before submission). Next: B (cheap evaluations) and C (overnight runs) only with the user's go-ahead.

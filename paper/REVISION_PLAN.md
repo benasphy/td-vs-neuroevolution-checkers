@@ -13,7 +13,7 @@ reviewer), **No** (explain why in the paper or skip).
 | 230,256 games | Depth-4 round robin 206,856 (191,100 champion pairs + 15,600 champion vs reference + 156 expert vs basic; the 7,800 primary games are part of it) + depth transfer 23,400 (50 x 3 depths x 156). Reviewer 1 is right; GPT's "missing 15,600" double-counts the primary games. |
 | Dev vs test gap | Explained by the **ply cap**: training probes stop at 150 plies (draw), the final evaluation at 200. About 40 % of evolution's test games go past 150 plies and evolution loses many of them. Re-scoring those as draws gives 0.245 / 0.230 / 0.124 (evo linear / skip / NEAT) vs dev 0.256 / 0.244 / 0.122; TD 0.467 / 0.546 vs 0.447 / 0.542. Not champion noise. |
 | Depth transfer | Evolution's gain with depth is **almost all extra draws**: evo-linear wins 57 -> 59, draws 280 -> 771, losses 1223 -> 730 (depth 2 -> 8). Wording in Results and Discussion must change. |
-| H3 on logit scale | Same direction, weaker: score scale z = 2.6; logit/Elo scale estimate +88 Elo, z = 1.66 (about p = 0.05 one-sided). Round-robin Elo interaction +103. Report honestly as a robustness check. |
+| H3 on logit scale | Same direction, weaker: logit estimate +0.51 (about +88 Elo), Welch t = 1.66, df 23.1, one-sided p = 0.055 (not significant). H1a/H1b stay p < 0.0001 on logits. Round-robin Elo interaction +103. Reported as a robustness check. |
 | Endgame CIs | Expert 0.047 [0.039, 0.057], basic 0.063 [0.053, 0.075]. Basic's interval overlaps TD-skip (0.071 [0.068, 0.075]), so "every learned evaluator is worse than **both** hand-crafted ones" is too strong. Fix. |
 | Endgame definitions | "Critical" = some legal move loses value under perfect play. "Error" = the move lowers the game-theoretic value (win -> draw/loss, draw -> loss); distance to win is not used. Positions drawn uniformly from legal 6-piece placements, random side to move. |
 | 150-ply cap in training | Scored as a draw (evolution: shaped draw by material; TD: final value 0). |
@@ -41,7 +41,7 @@ reviewer), **No** (explain why in the paper or skip).
 
 ## Actions
 
-### A. Text and analysis fixes (no new games) — Wed 11-25 to Fri 11-27, me
+### A. Text and analysis fixes (no new games) — **DONE 2026-11-25**
 
 1. 18 games per genome / 1,344 per population (Methods + Discussion).
 2. Anchor share 43 %; why anchors exist (keep early fitness informative); pilot
@@ -69,8 +69,7 @@ reviewer), **No** (explain why in the paper or skip).
 9. Test-set wording: "reserved for final evaluation, with one documented
    smoke-test exception" + commit SHAs and dates.
 10. Preregistration honesty: give the SHA, say the tag was not deposited with
-    a third party before the results. **Recommend retitling to "A
-    Pre-specified Comparison"** (my recommendation; reviewer 1 suggests it too).
+    a third party before the results. Title kept as "Preregistered" (user decision 11-25); remind before submission.
 11. Narrow claims (GPT 4): "our TD-Leaf configuration vs our evolution
     configurations at this budget".
 12. Merge contributions 1 and 2; cut informal human paragraph; Figure 4 label;

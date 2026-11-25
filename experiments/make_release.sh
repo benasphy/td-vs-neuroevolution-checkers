@@ -51,7 +51,7 @@ mkdir -p runs && tar xzf ../main_runs.tar.gz -C runs && tar xzf ../main_eval.tar
 python3 experiments/main_analysis.py runs/main_eval   # tables (paper/main_results.md)
 python3 paper/make_figures.py                          # figures
 \`\`\`
-Retraining: \`zsh experiments/main_runs.sh\` (~155 h on an 8-core laptop).
+Retraining: \`zsh experiments/main_runs.sh\` (~191 h on an 8-core laptop).
 Re-evaluation: \`python3 experiments/main_eval.py --split test\` (needs the
 endgame DB: \`python3 experiments/build_egdb.py --max-pieces 6\`).
 EOF

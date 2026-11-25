@@ -158,7 +158,7 @@ def fig_depth(res):
         ax.vlines(x, lo, hi, color=st["color"], lw=1.0, alpha=0.8)
         ax.plot(x, m, color=st["color"], ls=st["ls"], lw=1.5, marker=st["marker"], ms=5,
                 mec="white", mew=0.8, label=st["label"])
-    parity(ax, horizontal=False, x=0.82)
+    parity(ax, horizontal=False, x=0.865)
     ax.set_xticks([2, 4, 6, 8])
     ax.set_xlim(1.4, 8.6)
     ax.set_ylim(0, 0.7)

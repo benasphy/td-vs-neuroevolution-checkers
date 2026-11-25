@@ -7,7 +7,7 @@ tarball compiles on its own with pdflatex, the way arXiv compiles it.
 ## Before uploading (must do)
 
 1. **Make the code public.** The paper links to
-   https://github.com/benasphy/Checkers_Using_NEAT (tag `release-v1`). Push the
+   https://github.com/benasphy/td-vs-neuroevolution-checkers (tag `release-v1`). Push the
    `best` branch and the tags `prereg-main-v1` and `release-v1`, and make the
    repository public. Otherwise the link and the preregistration claim cannot
    be checked.
@@ -21,10 +21,10 @@ tarball compiles on its own with pdflatex, the way arXiv compiles it.
 - **Title:** Temporal-Difference Learning versus Neuroevolution for Checkers
   Evaluation Functions: A Preregistered Comparison at Equal Game Budget
 - **Authors:** Biniam Daniel Nure
-- **Abstract:** paste `abstract.txt` (1,636 characters; the limit is 1,920).
+- **Abstract:** paste `abstract.txt` (1,745 characters; the limit is 1,920).
 - **Primary category:** cs.NE (Neural and Evolutionary Computing).
   Cross-list: cs.LG, cs.AI.
-- **Comments:** `12 pages, 4 figures. Code and data: https://github.com/benasphy/Checkers_Using_NEAT`
+- **Comments:** `17 pages, 5 figures. Code and data: https://github.com/benasphy/td-vs-neuroevolution-checkers`
 - **License:** CC BY 4.0 (recommended: lets others reuse the paper with
   credit), or the arXiv non-exclusive license if you plan a journal that
   requires it.
