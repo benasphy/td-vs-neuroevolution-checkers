@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import dataclasses
 import csv
 import gzip
 import io
@@ -57,7 +58,8 @@ PROBE_RUNGS = ("random", "material1", "material2")
 # Measurement only (--probe-expert); never a training opponent.
 EXPERT_RUNG = "expert4"
 # Arguments that may change between invocations without changing the run.
-RESUMABLE_ARGS = {"workers", "generations"}
+# "out" may change so a finished run can be copied and extended elsewhere.
+RESUMABLE_ARGS = {"workers", "generations", "out"}
 
 
 def parse_anchors(text: str) -> list[tuple[str, int]]:
@@ -169,6 +171,10 @@ def build_tasks(genome_ids, specs, hof_specs, args, anchors, gen):
             tasks += pair_opening_tasks(
                 specs[gid], opp_spec, [opening], seed, max_plies=args.max_plies,
                 adjudicate=False, meta={"src": src, "a": gid, "b": None})
+    if args.random_plies:
+        # Random plies after the opening, the same for both colours of a pairing
+        # (they come from the shared game seed), as in TD-Leaf training.
+        tasks = [dataclasses.replace(t, opening_plies=args.random_plies) for t in tasks]
     return tasks
 
 
@@ -284,6 +290,8 @@ def build_parser():
     p.add_argument("--anchors", default="random:1,material1:2")
     p.add_argument("--score", choices=("shaped", "strict"), default="shaped")
     p.add_argument("--max-plies", type=int, default=150)
+    p.add_argument("--random-plies", type=int, default=0,
+                   help="random plies after each training opening (exploratory runs)")
     p.add_argument("--probe-every", type=int, default=5)
     p.add_argument("--probe-depth", type=int, default=4)
     p.add_argument("--probe-openings", type=int, default=8,

@@ -75,7 +75,7 @@ reviewer), **No** (explain why in the paper or skip).
 12. Merge contributions 1 and 2; cut informal human paragraph; Figure 4 label;
     architecture diagram (new Figure); affiliation.
 
-### B. Cheap new evaluations (< 1 h CPU each, run when the laptop is idle) — Thu 11-26 to Sat 11-28, me
+### B. Cheap new evaluations — **DONE 2026-11-25** (65k games, ~1 h on 6 cores; `experiments/robustness_eval.py`, `robustness_analysis.py`; results in `paper/ROBUSTNESS_REPORT.md`, not yet in the paper text)
 
 1. **Champion-selection sensitivity (reviewer 1 point 3):** 10 random genomes
    from each evolution run's final population (in `checkpoint.pkl.gz`) vs the
@@ -91,6 +91,8 @@ reviewer), **No** (explain why in the paper or skip).
 
 ### C. New training runs (heavy, overnight only, needs your OK) — Sat 11-28 to Thu 12-03
 
+Ready: `zsh experiments/exploratory_runs.sh C1` (or C2, C3); Ctrl-C to pause, same command to resume. Smoke-tested 2026-11-25. Evaluate with `python3 experiments/robustness_eval.py --blocks exploratory`.
+
 | Run set | What it answers | Cost |
 |---|---|---|
 | C1 evo-skip **without anchors** (anchor games replaced by peer games, same 1,344/gen), 5 seeds | Is evolution's budget "wasted" on anchors? (reviewer 1 point 2) | ~13 h |
@@ -102,6 +104,12 @@ ballots against the expert exactly like the main runs. About 3 nights; I run
 them only at night / when you are not using the laptop.
 
 ### D. External engine (reviewer 1 point 9, GPT 5) — Mon 11-30, me, max 1 day
+
+Found: Cake 1.22 (Martin Fierz, GPL fork in github.com/hungerburg/capers, commit 90cf176),
+depth-based search, 4-piece database. Built as a shared library with the book stubbed out:
+`clang -O2 -fPIC -shared -w -DSYS_UNIX -DVERSION=1.22 -DDBINI=\"<dir>/db.ini\" -I cake -o libcake.dylib cakewrap.c cake/cakepp.c cake/db.c cake/movegen.c`
+(wrapper `cakewrap.c` defines `cw_move` and empty `booklookup`/`initbook`). Driver:
+`experiments/external_cake.py`. **Not yet run: running the downloaded engine needs the user's OK.**
 
 Look for an open-source English-checkers engine that builds on macOS with a
 fixed-depth mode. If found: a few hundred games of TD-skip s102 and the expert
