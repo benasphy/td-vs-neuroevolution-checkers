@@ -97,7 +97,7 @@ Ready: `zsh experiments/exploratory_runs.sh C1` (or C2, C3); Ctrl-C to pause, sa
 |---|---|---|
 | C1 evo-skip **without anchors** (anchor games replaced by peer games, same 1,344/gen), 5 seeds | Is evolution's budget "wasted" on anchors? (reviewer 1 point 2) | ~13 h |
 | C2 evo-skip **with TD's 2 random opening plies**, 5 seeds | Is the gap due to training-position diversity? (GPT 4) | ~13 h |
-| C3 (optional) continue evo-skip s100–s104 from generation 1,000 to 2,200 | Compute-matched: evolution with TD-skip's wall time (GPT 12) | ~15 h |
+| ~~C3 (optional) continue evo-skip s100–s104 to 2,200 gens~~ **dropped 2026-11-26** (user; ~25 h, flat curves + compute table cover GPT 12) | — | — |
 
 All three labelled exploratory (not preregistered), evaluated on the test
 ballots against the expert exactly like the main runs. About 3 nights; I run

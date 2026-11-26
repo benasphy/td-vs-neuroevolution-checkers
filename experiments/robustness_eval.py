@@ -118,7 +118,8 @@ def exploratory_champions(root: Path) -> list[dict]:
     found = []
     for log in sorted(root.glob("*_s*.log")):
         run = log.with_suffix("")
-        if not any(line.startswith("Done") for line in open(log)):
+        if (not any(line.startswith("Done") for line in open(log))
+                or not (run / "latest_champion.pkl.gz").exists()):  # skipped runs
             continue
         with gzip.open(run / "checkpoint.pkl.gz", "rb") as f:
             ck = pickle.load(f)
