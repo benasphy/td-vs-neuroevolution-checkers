@@ -25,7 +25,10 @@ Earlier history: `STATUS.md`, `PLAN.md`.
   REVISION_PLAN.md section D, use `runs/cake_build` for db.ini/db4).
 - **C3** dropped by the user (placeholder logs in `runs/exploratory/evo_skip_long_*`).
 
-## In progress: C runs (PAUSED by the user 2026-11-27, to free the laptop)
+## In progress: C runs (resumed 2026-11-27 with user OK; C1 all 5 seeds done 2026-11-28, C2 running)
+- Paper: new subsection `sec:robust` (B1, B3, B4, Cake) written, commits 6228c97/d55e6cb.
+  C1/C2 paragraph is a red placeholder marked `TODO(C1/C2)` in main.tex: fill it after the eval.
+
 - C1 evo-skip without anchors: seeds 100-103 finished; **s104 paused at generation 286/1000**.
   Test scores so far (vs expert): 0.288, 0.256, 0.311 (+ s103 not yet evaluated) vs main
   evo-skip same seeds 0.240, 0.196, 0.240. Small gain for evolution, still far below TD-skip 0.537.
