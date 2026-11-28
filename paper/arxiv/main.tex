@@ -774,8 +774,8 @@ conditions is unchanged: TD-skip 0.491 (95\% CI 0.432--0.549), TD-linear
 0.405, evolution linear 0.197, evolution skip 0.185, NEAT 0.081. Repeating
 the four confirmatory tests on these games gives the same conclusions:
 H1a $+0.21$ and H1b $+0.31$ (both $p<0.0001$), H2 $-0.10$ ($p=0.001$) and
-H3 $+0.10$ ($p=0.009$). Scores barely depend on opening length (within
-0.03 between 6 and 12 random plies for every condition).
+H3 $+0.10$ ($p=0.009$). Scores barely depend on opening length (the 6-ply and 12-ply
+subsets differ by at most 0.033 for every condition).
 
 \paragraph{Two-way bootstrap.} The intervals in
 Table~\ref{tab:primary} treat runs as the unit and the test openings as
@@ -795,8 +795,8 @@ depth 2 plays the same as depth 3; Table~\ref{tab:cake} shows depths 1 and
 3. The ranking matches the main results. TD-skip is the only learned
 condition that scores better against Cake than the expert does at depth 3
 (0.459 vs 0.346), and every evolution condition scores below the basic
-player. At depth 3, Cake beats all evolution conditions in about three
-games out of four.
+player. At depth 3, Cake wins 74\% of its games against both
+fixed-topology evolution conditions and 89\% against NEAT.
 
 \begin{table}[t]
 \centering
