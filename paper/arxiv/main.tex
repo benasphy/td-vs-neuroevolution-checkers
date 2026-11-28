@@ -722,6 +722,121 @@ All 50 runs       &           &     & 191.4 \\
 \end{tabular}
 \end{table}
 
+\subsection{Robustness checks (exploratory)}
+\label{sec:robust}
+
+The checks in this subsection were not preregistered. We specified them on
+2026-11-25, after the main results were known, in response to reviewer
+questions. They reuse the 50 frozen champions and change one thing at a
+time. The analysis code is in the release
+(\texttt{experiments/robustness\_eval.py},
+\texttt{experiments/robustness\_analysis.py}).
+
+\paragraph{Champion choice.} Evolution's champion is picked on 18 noisy
+games, so it could be a lucky genome rather than the population's best
+(winner's curse). We sampled 10 random genomes from the final population of
+each of the 30 evolution runs and played each against the expert on the dev
+openings (depth 4, 200-ply cap). The champion beat the median sampled genome
+in 29 of 30 runs (Table~\ref{tab:champion}). The mean sampled genome scored
+0.03--0.08, far below its champion, and the best of the 10 sampled genomes
+was on average also below the champion. The best sampled genome in any run
+scored 0.234, still well below both \TD{} conditions on the same games
+(0.409 and 0.517). Picking a different genome would therefore not close the
+gap; if anything, the champion rule favours evolution.
+
+\begin{table}[t]
+\centering
+\caption{Champion choice (exploratory). Dev openings, depth 4, against the
+expert. Population columns use 10 random genomes from the final generation
+of each run, averaged over the 10 runs. Last column: best sampled genome in
+any run. \TD{} on the same games: linear 0.409, skip 0.517.}
+\label{tab:champion}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccc}
+\toprule
+Condition & Champion & Pop.\ mean & Pop.\ best & Champion $>$ pop.\ median & Best genome, any run \\
+\midrule
+Evolution, linear & 0.195 & 0.079 & 0.180 & 9/10  & 0.234 \\
+Evolution, skip   & 0.189 & 0.057 & 0.139 & 10/10 & 0.224 \\
+Evolution, NEAT   & 0.079 & 0.025 & 0.076 & 10/10 & 0.196 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{A new opening set.} All 50 champions share the same 78 test
+ballots. To check that the results are not tied to that set, we generated
+100 new openings by random play from the start position (60 after 6
+plies and 40 after 12, with equal material, no repeats and none equal to a
+ballot position) and
+replayed the primary endpoint on them (10,200 games). The order of the
+conditions is unchanged: TD-skip 0.491 (95\% CI 0.432--0.549), TD-linear
+0.405, evolution linear 0.197, evolution skip 0.185, NEAT 0.081. Repeating
+the four confirmatory tests on these games gives the same conclusions:
+H1a $+0.21$ and H1b $+0.31$ (both $p<0.0001$), H2 $-0.10$ ($p=0.001$) and
+H3 $+0.10$ ($p=0.009$). Scores barely depend on opening length (within
+0.03 between 6 and 12 random plies for every condition).
+
+\paragraph{Two-way bootstrap.} The intervals in
+Table~\ref{tab:primary} treat runs as the unit and the test openings as
+fixed. We also resampled runs and openings together (10,000 resamples;
+openings resampled jointly across conditions, runs within condition). The
+intervals widen but every effect keeps its sign: H1a $+0.24$ (95\% CI
+0.19--0.30), H1b $+0.35$ (0.28--0.42), H2 $-0.11$ ($-0.16$ to $-0.05$) and
+H3 $+0.11$ (0.02--0.20; share of resamples $\le0$: 0.009). Per opening,
+\TD{} beat evolution on 76 to 78 of the 78 test ballots in each of the four
+\TD{}-versus-evolution pairings.
+
+\paragraph{An external engine.} To place the networks on a scale outside
+our own code, all 50 champions, the expert and the basic player played Cake
+1.22 \citep{fierz_cake,capers} on the dev openings, with Cake's opening book
+off (24,336 games; our players search to depth 4). Cake searches odd nominal depths only, so its
+depth 2 plays the same as depth 3; Table~\ref{tab:cake} shows depths 1 and
+3. The ranking matches the main results. TD-skip is the only learned
+condition that scores better against Cake than the expert does at depth 3
+(0.459 vs 0.346), and every evolution condition scores below the basic
+player. At depth 3, Cake beats all evolution conditions in about three
+games out of four.
+
+\begin{table}[t]
+\centering
+\caption{Against Cake 1.22 (exploratory). Dev openings, our players at
+depth 4, Cake at nominal depth 1 or 3, book off. Learned conditions: mean
+of 10 runs with 95\% $t$-interval; W--D--L summed over runs (1,560 games
+per cell).}
+\label{tab:cake}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{Cake depth 1} & \multicolumn{2}{c}{Cake depth 3} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Player & Score & W--D--L & Score & W--D--L \\
+\midrule
+Expert            & 0.830 & 109--41--6     & 0.346 & 19--70--67 \\
+Basic             & 0.657 & 72--61--23     & 0.189 & 5--49--102 \\
+\TD{}, skip       & 0.883 [0.852, 0.915] & 1226--304--30 & 0.459 [0.388, 0.531] & 304--825--431 \\
+\TD{}, linear     & 0.786 [0.762, 0.810] & 969--515--76  & 0.334 [0.301, 0.368] & 178--687--695 \\
+Evolution, linear & 0.651 [0.579, 0.723] & 717--596--247 & 0.149 [0.114, 0.183] & 59--346--1155 \\
+Evolution, skip   & 0.626 [0.556, 0.696] & 660--634--266 & 0.157 [0.121, 0.193] & 80--330--1150 \\
+Evolution, NEAT   & 0.396 [0.324, 0.469] & 302--633--625 & 0.062 [0.025, 0.098] & 22--148--1390 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Evolution without anchors, and with randomised openings.}
+% TODO(C1/C2): fill in after the runs finish
+% (python3 experiments/robustness_eval.py --blocks exploratory;
+%  python3 experiments/robustness_analysis.py, section C).
+Two short ablations test whether evolution was held back by its
+configuration. In the first, evolution-skip was retrained without the 6
+anchor games per genome, so that all 18 games are against peers and the
+hall of fame. In the second, evolution-skip played each training opening
+with 2 random plies added, as \TD{} does. Each ablation used 5 seeds (100--104)
+at the full budget. \textcolor{red}{[Results pending: test score against the
+expert, compared with main evolution-skip on the same seeds (0.240, 0.196,
+0.240, \dots) and TD-skip (0.537).]}
+
 % ===========================================================================
 \section{Exploratory: a showcase agent}
 \label{sec:showcase}
@@ -814,18 +929,24 @@ test, for example training \TD{} at several depths.
         games), a hall of fame and shaped fitness, and plays the training
         openings directly, while \TD{} adds 2 random plies to each opening.
         Our result is that this \TD{} configuration beat these evolution
-        configurations at this budget.
+        configurations at this budget. Removing the anchors or randomising
+        the openings for evolution (Section~\ref{sec:robust}) tests two of
+        these differences, with 5 seeds each.
   \item \textbf{Equal games, not equal compute.} \TD{}-skip used about twice
-        the wall time of evolution-skip.
-  \item \textbf{One yardstick.} The expert evaluation is our own. It was
+        the wall time of evolution-skip. We did not run evolution for
+        longer to equalise compute.
+  \item \textbf{Our own yardstick.} The expert evaluation is our own. It was
         fixed before the main runs and never fitted to learned networks, but
         it was written after the pilot networks existed and is not an
-        independent strong engine. Results against established programs
-        would place the networks on an external scale; ``even with the
+        independent strong engine. Games against Cake 1.22
+        (Section~\ref{sec:robust}) give the same ranking, but only at
+        shallow, fixed depths and on the dev openings; ``even with the
         expert'' does not mean expert human strength.
   \item \textbf{Shared test openings.} All 50 champions play the same 78 test
-        ballots, so our intervals capture variation between training runs,
-        not uncertainty about other opening sets.
+        ballots, so the preregistered intervals capture variation between
+        training runs, not uncertainty about other opening sets. A new set
+        of 100 openings and a two-way bootstrap (Section~\ref{sec:robust})
+        give the same conclusions, but these checks are exploratory.
   \item \textbf{One budget, one depth, one setting per learner.} At a much
         larger budget the ranking could change. Hyperparameters came from
         short pilots, so a better-tuned evolution setup could narrow the
@@ -833,8 +954,10 @@ test, for example training \TD{} at several depths.
         think it unlikely to reverse H1.
   \item \textbf{Champion choice.} Evolution's champion is the best-fitness
         genome of the last generation, chosen on 18 noisy games, while \TD{}
-        has a single network. This was preregistered, but may slightly
-        disadvantage evolution.
+        has a single network. This was preregistered. Sampling other genomes
+        from the final populations (Section~\ref{sec:robust}) suggests the
+        rule does not disadvantage evolution: the champion beat the median
+        sampled genome in 29 of 30 runs.
   \item \textbf{Endgame values} follow the pure rules, without the 40-move
         and repetition draws.
   \item \textbf{Preregistration.} The protocol was frozen in a git commit
