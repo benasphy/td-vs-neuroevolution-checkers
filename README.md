@@ -39,7 +39,7 @@ between learning algorithms in general.
 ## Preregistration
 
 - Protocol: `PREREGISTRATION.md`, frozen at tag **`prereg-main-v1`**
-  (commit `7576bf6`, 2026-10-23 09:46:35 +03:00), 11 seconds before the first
+  (commit `f31ed8c`, 2026-10-23 09:46:35 +03:00), 11 seconds before the first
   main run started.
 - Release used for the paper: tag **`release-v1`**.
 - One documented deviation; see the paper's appendix "Timeline and deviations".
