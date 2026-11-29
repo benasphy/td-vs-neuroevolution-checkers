@@ -1,6 +1,6 @@
 # Main evaluation report (test split)
 
-Evaluation main-eval-v1, commit `9a17be358b`, 230256 games.
+Evaluation main-eval-v1, commit `bd84c339de`, 230256 games.
 
 ## Primary endpoint: score vs expert, depth 4
 

@@ -262,7 +262,7 @@ removed.
 ## 4. Results
 
 The final evaluation played 230,256 games on the test openings (evaluation
-commit `9a17be3`). No match was incomplete.
+commit `bd84c33`). No match was incomplete.
 
 ### 4.1 Primary endpoint and confirmatory tests
 

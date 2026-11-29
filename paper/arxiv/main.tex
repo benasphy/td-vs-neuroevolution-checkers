@@ -970,7 +970,12 @@ test, for example training \TD{} at several depths.
   \item \textbf{Preregistration.} The protocol was frozen in a git commit
         and tag before the main runs (Appendix~\ref{app:timeline}), but the
         tag was not deposited with an independent registry before the
-        results, so its date rests on the repository history.
+        results, so its date rests on the repository history. Before
+        the repository was made public, personal notes files were removed
+        from its history; file contents of the code, configurations and
+        protocol are unchanged, but commit hashes changed. The original
+        hashes, which the run outputs record, are listed in
+        \texttt{HISTORY\_REWRITE.md}.
 \end{itemize}
 
 % ===========================================================================
@@ -991,7 +996,7 @@ any main-run network (Appendix~\ref{app:timeline}).
 \addcontentsline{toc}{section}{Code and data availability}
 
 The engine, experiment scripts, frozen configurations, preregistration
-(tag \texttt{prereg-main-v1}, commit \sha{18670a8}) and paper sources are
+(tag \texttt{prereg-main-v1}, commit \sha{7576bf6}) and paper sources are
 available at \url{\repourl} (tag \texttt{release-v1}).%
 \ifx\zenododoi\empty
 \else
@@ -1020,15 +1025,15 @@ All times are from the repository history (UTC$+3$).
         drafted.
   \item \textbf{2026-10-23 09:46:35.} Design frozen and tagged
         \texttt{prereg-main-v1}, commit\newline
-        \sha{18670a8d93da3ed76af34fa37f83c7901d2eecf0}.\newline The first main run (\texttt{evo\_linear\_s100})
+        \sha{7576bf6341c0d02bb325a36329940883077859ea}.\newline The first main run (\texttt{evo\_linear\_s100})
         started 11 seconds later; the 50 runs then ran one after another.
   \item \textbf{2026-10-23 10:23:57.} Evaluation and analysis code committed
-        (\sha{4f0ac24}), implementing the frozen plan; it was not changed
+        (\sha{35871d4}), implementing the frozen plan; it was not changed
         afterwards. Deviation 1 logged in the same commit.
-  \item \textbf{2026-11-14 13:21.} All 50 runs finished (\sha{9a17be3}); the
+  \item \textbf{2026-11-14 13:21.} All 50 runs finished (\sha{bd84c33}); the
         final evaluation on the test ballots started.
   \item \textbf{2026-11-14 16:36.} Results and analysis report committed
-        (\sha{74be87d}).
+        (\sha{4096c75}).
 \end{itemize}
 
 \paragraph{Deviation 1: test-ballot games with throwaway networks
