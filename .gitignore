@@ -20,3 +20,8 @@ egdb/
 
 # Rust build output
 engine/target/
+
+# Local notes and tool output (not published)
+graphify-out/
+comments.md
+cont_1.txt
