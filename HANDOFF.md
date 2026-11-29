@@ -25,23 +25,13 @@ Earlier history: `STATUS.md`, `PLAN.md`.
   REVISION_PLAN.md section D, use `runs/cake_build` for db.ini/db4).
 - **C3** dropped by the user (placeholder logs in `runs/exploratory/evo_skip_long_*`).
 
-## In progress: C runs (resumed 2026-11-27 with user OK; C1 all 5 seeds done 2026-11-28, C2 running)
-- Paper: new subsection `sec:robust` (B1, B3, B4, Cake) written, commits 6228c97/d55e6cb.
-  C1/C2 paragraph is a red placeholder marked `TODO(C1/C2)` in main.tex: fill it after the eval.
-
-- C1 evo-skip without anchors: seeds 100-103 finished; **s104 paused at generation 286/1000**.
-  Test scores so far (vs expert): 0.288, 0.256, 0.311 (+ s103 not yet evaluated) vs main
-  evo-skip same seeds 0.240, 0.196, 0.240. Small gain for evolution, still far below TD-skip 0.537.
-- C2 evo-skip with 2 random opening plies: not started.
-- **Resume (only when the user says so):**
-  `cd ~/Checkers_Using_NEAT && WORKERS=12 zsh experiments/exploratory_runs.sh C1 C2 C3`
-  (finished runs skipped, s104 resumes, C3 skipped). Run in background.
-  Pause: `pkill -INT -f exploratory_runs.sh; pkill -INT -f phase0_learn.py`.
-- After runs finish: `python3 experiments/robustness_eval.py --blocks exploratory` then
-  `python3 experiments/robustness_analysis.py` (section C of the report).
+## Done 2026-11-29: C runs
+- C1 no anchors: test 0.278 vs main evo-skip same seeds 0.212 (+0.066, CI 0.052-0.081, 5/5 seeds).
+- C2 random opening plies: 0.233 (+0.022, CI -0.059 to +0.103). TD-skip 0.537.
+- Written into paper `sec:robust`, Limitations and Discussion. Report: paper/ROBUSTNESS_REPORT.md (C).
 
 ## Next steps
-1. Write B, D, C1, C2 results into the paper (new "Robustness checks (exploratory)" subsection),
+1. DONE: Write B, D, C1, C2 results into the paper (new "Robustness checks (exploratory)" subsection),
    plus a limitation that longer evolution (C3) was not tested. Rebuild PDF, but do not send the
    final PDF until 10 players.
 2. F: user creates GitHub repo; push with OK; README; Zenodo DOI.

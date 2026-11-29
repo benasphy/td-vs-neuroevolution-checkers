@@ -825,17 +825,20 @@ Evolution, NEAT   & 0.396 [0.324, 0.469] & 302--633--625 & 0.062 [0.025, 0.098] 
 \end{table}
 
 \paragraph{Evolution without anchors, and with randomised openings.}
-% TODO(C1/C2): fill in after the runs finish
-% (python3 experiments/robustness_eval.py --blocks exploratory;
-%  python3 experiments/robustness_analysis.py, section C).
 Two short ablations test whether evolution was held back by its
 configuration. In the first, evolution-skip was retrained without the 6
-anchor games per genome, so that all 18 games are against peers and the
-hall of fame. In the second, evolution-skip played each training opening
-with 2 random plies added, as \TD{} does. Each ablation used 5 seeds (100--104)
-at the full budget. \textcolor{red}{[Results pending: test score against the
-expert, compared with main evolution-skip on the same seeds (0.240, 0.196,
-0.240, \dots) and TD-skip (0.537).]}
+anchor games per genome, so all its games are against peers and the hall of
+fame. In the second, evolution-skip played each training opening with 2
+random plies added, as \TD{} does. Each ablation used 5 seeds (100--104) at
+the full budget and was scored like the primary endpoint (test openings,
+against the expert, depth 4). Without anchors, evolution improved on every
+seed: 0.278 against 0.212 for the main evolution-skip runs with the same
+seeds (paired difference $+0.066$, 95\% CI 0.052--0.081). With random
+opening plies the change was small and uncertain: 0.233 (paired difference
+$+0.022$, 95\% CI $-0.059$ to $+0.103$). The anchor games therefore cost
+evolution some strength, but neither change brings it near TD-skip (0.537)
+or TD-linear (0.44). Removing anchors closes about a fifth of the gap
+between evolution-skip and TD-skip.
 
 % ===========================================================================
 \section{Exploratory: a showcase agent}
@@ -880,7 +883,9 @@ release as a local web application for playing against it.
 game teaches. \TD{} gets a correction at every position of every game, so
 all 1.34\,M games train one network directly. Evolution turns each game into
 one result per genome: every genome is ranked on 18 games per generation,
-6 of them against easy anchor opponents, and the ranking is noisy. \TD{}
+6 of them against easy anchor opponents, and the ranking is noisy. Dropping the anchor games helped evolution, but only by about 0.07
+(Section~\ref{sec:robust}), so the wasted anchor budget explains only a
+small part of the gap. \TD{}
 therefore reaches its plateau within a few percent of the budget, while
 evolution keeps improving for longer but levels off much lower. This agrees
 with earlier findings that TD learns faster \citep{runarsson2005,lucas2006}.
@@ -931,7 +936,9 @@ test, for example training \TD{} at several depths.
         Our result is that this \TD{} configuration beat these evolution
         configurations at this budget. Removing the anchors or randomising
         the openings for evolution (Section~\ref{sec:robust}) tests two of
-        these differences, with 5 seeds each.
+        these differences, with 5 seeds each: removing anchors helped
+        evolution (about $+0.07$), randomising openings did not clearly
+        help, and neither came close to \TD{}.
   \item \textbf{Equal games, not equal compute.} \TD{}-skip used about twice
         the wall time of evolution-skip. We did not run evolution for
         longer to equalise compute.

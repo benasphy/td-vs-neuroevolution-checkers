@@ -77,6 +77,20 @@ Paired by opening (mean over the 10 runs per condition, both colours):
 | td_skip vs evo_linear | 78 | 0 | 0 |
 | td_linear vs evo_skip | 78 | 0 | 0 |
 
+## C Exploratory evolution runs (test ballots, vs expert, depth 4)
+
+| Set | runs | mean | main evo_skip, same seeds | difference (paired) |
+|---|---|---|---|---|
+| evo_skip_noanchor | 5 | 0.278 | 0.212 | +0.066 |
+| evo_skip_rplies | 5 | 0.233 | 0.212 | +0.022 |
+
+For scale: td_skip mean 0.537 (10 runs).
+
+Per seed (100-104), test score vs expert:
+- evo_skip_noanchor: 0.288 0.256 0.311 0.263 0.269; paired diff +0.066, 95% t-CI [+0.052, +0.081], p<0.001 (paired t, df 4); better on 5/5 seeds.
+- evo_skip_rplies:   0.269 0.250 0.151 0.269 0.228; paired diff +0.022, 95% t-CI [-0.059, +0.103], p=0.50.
+- main evo_skip:     0.240 0.196 0.240 0.189 0.192 (10-run mean 0.18).
+
 ## D External engine: Cake 1.22, book off (dev ballots, our depth 4)
 
 Cake searches odd nominal depths only (plus its own extensions); requested depth 2 equals depth 3, so only 1 and 3 are shown.
