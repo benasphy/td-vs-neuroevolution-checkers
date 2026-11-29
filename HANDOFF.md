@@ -8,8 +8,6 @@ Earlier history: `STATUS.md`, `PLAN.md`.
 - Work on branch `best`. Commit there; **never push or publish without the user's OK**.
 - **Ask before starting any heavy run** (laptop RAM problems). The user says when to start/stop.
 - Paper: author "Biniam Daniel Nure, Department of Computer Science, Addis Ababa University", **no email**.
-- Title keeps "Preregistered" for now. **Remind the user before submission** that the prereg tag was
-  never public before the results, so "Pre-specified" is the safer word.
 - Final PDF goes to the user **only after 10 people have played** the human study (deadline 2026-12-20).
 - Public repo: `td-vs-neuroevolution-checkers` (live; push with user's OK).
 
@@ -41,4 +39,3 @@ Earlier history: `STATUS.md`, `PLAN.md`.
    makes the DOI; data tarballs from experiments/make_release.sh uploaded by hand), then set
    \zenododoi in paper/arxiv/main.tex.
 3. G: human study section once 10 people have played (`experiments/human_summary.py`).
-4. Remind about "Preregistered" wording before submission.

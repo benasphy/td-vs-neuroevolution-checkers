@@ -69,7 +69,7 @@ reviewer), **No** (explain why in the paper or skip).
 9. Test-set wording: "reserved for final evaluation, with one documented
    smoke-test exception" + commit SHAs and dates.
 10. Preregistration honesty: give the SHA, say the tag was not deposited with
-    a third party before the results. Title kept as "Preregistered" (user decision 11-25); remind before submission.
+    a third party before the results.
 11. Narrow claims (GPT 4): "our TD-Leaf configuration vs our evolution
     configurations at this budget".
 12. Merge contributions 1 and 2; cut informal human paragraph; Figure 4 label;
