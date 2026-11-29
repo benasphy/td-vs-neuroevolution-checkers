@@ -11,7 +11,7 @@ Earlier history: `STATUS.md`, `PLAN.md`.
 - Title keeps "Preregistered" for now. **Remind the user before submission** that the prereg tag was
   never public before the results, so "Pre-specified" is the safer word.
 - Final PDF goes to the user **only after 10 people have played** the human study (deadline 2026-12-20).
-- New public repo name: `td-vs-neuroevolution-checkers` (user creates it; push full history + tags).
+- Public repo: `td-vs-neuroevolution-checkers` (live; push with user's OK).
 
 ## Done
 - **A** Text fixes from reviewers (`comments.md`): commit e35cd24. Paper builds: `cd paper/arxiv && ./build.sh`.
@@ -34,6 +34,11 @@ Earlier history: `STATUS.md`, `PLAN.md`.
 1. DONE: Write B, D, C1, C2 results into the paper (new "Robustness checks (exploratory)" subsection),
    plus a limitation that longer evolution (C3) was not tested. Rebuild PDF, but do not send the
    final PDF until 10 players.
-2. F: user creates GitHub repo; push with OK; README; Zenodo DOI.
+2. F: DONE 2026-11-29: pushed to github.com/benasphy/td-vs-neuroevolution-checkers (remote `public`,
+   local `best` tracks public/main). History rewritten to drop personal notes; old history kept
+   locally as branch `best-pre-rewrite` and tags `*-pre-rewrite`; mapping in HISTORY_REWRITE.md.
+   Prereg commit is now 7576bf6. LEFT: Zenodo (user links repo on zenodo.org, then a GitHub release
+   makes the DOI; data tarballs from experiments/make_release.sh uploaded by hand), then set
+   \zenododoi in paper/arxiv/main.tex.
 3. G: human study section once 10 people have played (`experiments/human_summary.py`).
 4. Remind about "Preregistered" wording before submission.
