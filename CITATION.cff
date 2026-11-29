@@ -4,6 +4,7 @@ title: "Temporal-Difference Learning versus Neuroevolution for Checkers Evaluati
 authors:
   - family-names: Nure
     given-names: Biniam Daniel
+    affiliation: "Department of Computer Science, Addis Ababa University"
 version: release-v1
 license: MIT
 repository-code: "https://github.com/benasphy/td-vs-neuroevolution-checkers"

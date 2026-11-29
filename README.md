@@ -1,115 +1,108 @@
-# Checkers AI: NEAT-Evolved Value Network + Alpha-Beta Search
+# TD learning versus neuroevolution for checkers evaluation functions
 
-A reproducible checkers (American/English draughts) research system in the
-spirit of Blondie24: a **NEAT-evolved value network** evaluates positions and
-**iterative-deepening alpha-beta search** supplies tactics. The active study is
-a controlled comparison of topology evolution against a fixed nonlinear
-network, not a claim of human or tournament Elo.
+Code, frozen protocol and paper sources for
 
-## Why this architecture?
+> Biniam Daniel Nure. *Temporal-Difference Learning versus Neuroevolution for
+> Checkers Evaluation Functions: A Preregistered Comparison at Equal Game Budget.*
+> Department of Computer Science, Addis Ababa University, 2026.
 
-Checkers is a highly tactical, forced-capture game. Every strong checkers
-program in history (Chinook, Blondie24) couples an evaluation function with
-deep search; a raw network choosing moves without search cannot compete.
-Here NEAT supplies the *learned* component (the evaluation, with evolved
-topology), and search supplies the tactical strength. Checkers is weakly
-solved, so the scientific target is a defensible paired comparison under a
-frozen protocol rather than an "always wins" agent.
+The study compares two ways of learning a checkers (American/English draughts)
+evaluation function under a protocol frozen before the main runs: evolution and
+TD-Leaf(λ) self-play. Both use one engine, one search depth (4 plies) and the
+same budget of about 1.34 million training games per run.
 
-## Components
+## Result in one table
 
-| Path | What it is |
+Primary endpoint: the final network's score against a fixed hand-crafted
+evaluation ("expert") at equal depth, on 78 held-out three-move ballot openings
+(both colours). Mean of 10 seeds per condition.
+
+| Condition | Network | Score vs expert |
+|---|---|---|
+| TD-Leaf(λ) self-play | skip (341 parameters) | **0.537** |
+| TD-Leaf(λ) self-play | linear (37 parameters) | 0.44 |
+| Evolution | linear | 0.20 |
+| Evolution | skip | 0.18 |
+| NEAT topology evolution | starts linear | 0.08 |
+
+TD-Leaf beat evolution with both networks. NEAT scored lower than
+fixed-topology evolution, and the hidden layer helped TD but not evolution. All
+four preregistered tests survived Holm correction. Exploratory checks requested
+by reviewers give the same picture: a new opening set, a two-way bootstrap,
+other genomes from the final populations, games against the Cake 1.22 engine,
+and evolution without anchor games or with randomised openings. See the paper
+and `paper/ROBUSTNESS_REPORT.md`.
+
+The comparison is between complete training configurations at one budget, not
+between learning algorithms in general.
+
+## Preregistration
+
+- Protocol: `PREREGISTRATION.md`, frozen at tag **`prereg-main-v1`**
+  (commit `7576bf6`, 2026-10-23 09:46:35 +03:00), 11 seconds before the first
+  main run started.
+- Release used for the paper: tag **`release-v1`**.
+- One documented deviation; see the paper's appendix "Timeline and deviations".
+- Commit hashes changed once, before publication, when personal notes files were
+  removed from the history. Code, configurations and protocol files were not
+  changed. The mapping to the original hashes (which the run outputs record) is
+  in `HISTORY_REWRITE.md`.
+
+## Layout
+
+| Path | Contents |
 |---|---|
-| `checkers/bitboard.py` | 32-square bitboard engine: full American rules (forced captures, multi-jump sequences as single moves, crowning ends the move, no-move = loss), Zobrist hashing, perft validation |
-| `checkers/game.py` | Game wrapper: threefold repetition, 40-move rule, legacy UI API |
-| `ai/features.py` | Canonical side-to-move encoding (36 inputs, color-symmetric) |
-| `ai/value_net.py` | NEAT genome -> cached evaluation function |
-| `ai/search.py` | Negamax alpha-beta: TT, forced-capture quiescence, repetition-aware, seeded tie-breaking |
-| `ai/ladder.py` | Reference opponents: random + fixed positional alpha-beta at fixed depths |
-| `ai/arena.py` | Seeded, color-balanced match runner (parallelized) |
-| `ai/elo.py` | Elo fitting for ladder calibration and progress measurement |
-| `ai/train_path_a.py` | Evolution loop: bounded draw shaping, strict HOF gates, transactional checkpoints, probes |
-| `experiments/select_champions.py` | No-game final-candidate selection or preregistered development playoff |
-| `experiments/direct_eval.py` | Seed-matched direct comparison and one-time held-out endpoint |
-| `experiments/learning_diagnostic.py` | Resumable initialization/final-candidate strength check |
-| `experiments/audit_fitness.py` | Repeated-schedule audit of a frozen population |
-| `experiments/plan_confirmatory.py` | Pilot-based precision and seed-count sensitivity estimates |
+| `engine/` | Rust engine (`checkers_rs`): move generation, alpha-beta search, network evaluation, 6-piece endgame database probing |
+| `ai/`, `checkers/` | Python side: features, networks, reference players, game wrapper |
+| `configs/main/` | Frozen configurations: `linear.txt`, `skip.txt`, `neat.txt` |
+| `experiments/` | Training (`main_runs.sh`, `phase0_learn.py`, `tdleaf.py`), evaluation (`main_eval.py`), analysis (`main_analysis.py`), robustness checks (`robustness_eval.py`, `robustness_analysis.py`, `external_cake.py`), human study (`human_summary.py`) |
+| `paper/arxiv/` | LaTeX sources; `./build.sh` builds the PDF and the arXiv tarball |
+| `paper/` | Results reports, figures script, human-study protocol |
+| `play.py` | Local web app to play the showcase agent |
+| `tests/` | Engine and rules tests |
 
-## Quickstart
+## Reproduce
+
+Built with Rust 1.99.1, Python 3.13, neat-python 0.92 and NumPy 2.3 on macOS 15.
 
 ```bash
 pip install -r requirements.txt
+pip install maturin
+zsh engine/build.sh                                  # build + test the Rust engine
+python3 experiments/build_egdb.py --max-pieces 6     # 6-piece endgame database (~650 MB)
 
-# 1. Validate the implementation
-python -m pytest -q              # fast suite; depth-8 perft is deselected
-python -m pytest -q -o addopts='' # complete suite, including depth-8 perft
-python main.py perft --depth 7   # 7 49 302 1469 7361 36768 179740
-
-# 2. Inspect the frozen RQ1 pilot before spending compute
-python experiments/run_experiment.py --rq rq1_topo --dry-run
-
-# 3. Execute only after accepting the printed game budget
-python experiments/run_experiment.py --rq rq1_topo \
-  --no-probes --execute
-
-# 4. After every declared cell completes
-python experiments/select_champions.py --rq rq1_topo  # zero games with default final policy
-python experiments/aggregate.py --rq rq1_topo
-python experiments/direct_eval.py --rq rq1_topo --suite validation --dry-run
-python experiments/direct_eval.py --rq rq1_topo --suite validation
-
-# 5. Final held-out evaluation only after confirmatory choices are frozen
-python experiments/direct_eval.py --rq rq1_topo --run-root runs/confirmatory_v4 \
-  --suite test --unlock-held-out
+zsh experiments/main_runs.sh                         # 50 training runs (about 190 laptop hours)
+python3 experiments/main_eval.py --split test        # final evaluation (230,256 games)
+python3 experiments/main_analysis.py runs/main_eval  # preregistered analysis
+python3 paper/make_figures.py                        # figures
 ```
 
-See `RESEARCH_PROTOCOL.md` and `experiments/README.md` before running research
-experiments. The active version is `corrected-rq1-v4`. The completed v3 pilot
-predates the root-bound search correction and remains diagnostic data only.
-`main.py train/ladder/play` remain useful for informal use but do
-not implement the paper protocol.
+Seeds are 100–109. Every game's seed comes from the run seed and is recorded,
+and search is deterministic. Training runs resume from their checkpoints if
+interrupted.
 
-## Training design (what makes this sound)
+## Data
 
-- **Outcome-dominant training fitness.** Wins and losses remain strict; draws
-  carry a bounded material tie-break in `(0.4, 0.6)` to reduce early ties.
-- **Strict hall-of-fame gate.** The generation candidate enters the HOF only by
-  scoring >= 55% in a strict gate match vs sampled HOF members. This does not
-  guarantee protection against cycling or noisy admission.
-- **Measurement is separate from training.** Strength is probed against a
-  fixed ladder (random, material-d1/d2/d4) that is never used for fitness,
-  and reported as performance Elo with the ladder calibrated once.
-- **Reproducibility.** Source, dependency, config, protocol, opening, and
-  genome hashes are frozen. A generation-zero checkpoint is written before
-  play and populations checkpoint every five generations.
-- **Primary endpoint.** Matched NEAT and fixed-nonlinear champions play every
-  unseen opening with both colors. The training seed, not each game, is the
-  independent unit.
+The 50 trained networks, training logs and all evaluation games are too large
+for git. `experiments/make_release.sh` packs them for the archive (see the
+paper's "Code and data availability" section for the DOI).
 
-Useful flags: `--pop` (population size), `--depth` (search depth during
-training; play deeper than you train), `--workers`, `--probe-every`,
-`--peer-rounds`, `--out` (run directory).
+## Play the agent
 
-## Rules implemented
+```bash
+python3 play.py        # opens http://127.0.0.1:5050
+```
 
-American checkers: men capture forward only, captures mandatory, multi-jumps
-must be completed with the same piece, crowning ends the move, kings move one
-diagonal step, side with no legal move loses, draws by threefold repetition
-or 80 plies without a capture/man move. The move generator is validated by
-perft against published node counts and by differential testing against an
-independent naive implementation (`tests/test_engine.py`).
+Levels range from Easy (basic evaluation, depth 2) to Master (5 s per move with
+the endgame database).
 
-## Research roadmap
+## Licence
 
-1. Audit fitness reliability and runtime before a corrected v4 pilot.
-2. Use paired pilot variance and precision sensitivity to freeze a feasible confirmatory plan.
-3. Run the confirmatory study and unlock the fresh held-out suite once.
-4. Keep RQ2 and MCTS deferred until RQ1 is complete.
+MIT (see `LICENSE`). The Cake engine used for the external comparison is GPL
+and is not included. `experiments/cake/cakewrap.c` is a small wrapper that is
+compiled together with Cake's sources, so any library built from it falls under
+the GPL. Build steps are in `paper/REVISION_PLAN.md` (section D).
 
-Key related work: Chellapilla & Fogel (Blondie24), Schaeffer et al. (Chinook,
-"Checkers Is Solved"), Stanley & Miikkulainen (NEAT), Gauci & Stanley
-(HyperNEAT checkers), Silver et al. (AlphaZero).
+## Cite
 
-## License
-
-MIT (see LICENSE).
+See `CITATION.cff`.
