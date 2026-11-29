@@ -1,6 +1,6 @@
 # Temporal-Difference Learning versus Neuroevolution for Checkers Evaluation Functions: A Preregistered Comparison at Equal Game Budget
 
-Biniam Daniel Nure, Independent Researcher ()
+Biniam Daniel Nure, Department of Computer Science, Addis Ababa University
 
 ## Draft Status
 

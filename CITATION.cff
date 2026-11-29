@@ -6,4 +6,4 @@ authors:
     given-names: Biniam Daniel
 version: release-v1
 license: MIT
-repository-code: "https://github.com/benasphy/Checkers_Using_NEAT"
+repository-code: "https://github.com/benasphy/td-vs-neuroevolution-checkers"
