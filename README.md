@@ -1,5 +1,7 @@
 # TD learning versus neuroevolution for checkers evaluation functions
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24677404.svg)](https://doi.org/10.5281/zenodo.24677404)
+
 Code, frozen protocol and paper sources for
 
 > Biniam Daniel Nure. *Temporal-Difference Learning versus Neuroevolution for
@@ -84,9 +86,11 @@ interrupted.
 
 ## Data
 
-The 50 trained networks, training logs and all evaluation games are too large
-for git. `experiments/make_release.sh` packs them for the archive (see the
-paper's "Code and data availability" section for the DOI).
+The 50 trained networks, training logs, all evaluation games and the
+robustness-check data are archived on Zenodo with the code:
+[doi:10.5281/zenodo.24677404](https://doi.org/10.5281/zenodo.24677404)
+(all versions). Each file's contents and the reproduction steps are in the
+archive's README.
 
 ## Play the agent
 

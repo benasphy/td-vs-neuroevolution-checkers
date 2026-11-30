@@ -6,5 +6,6 @@ authors:
     given-names: Biniam Daniel
     affiliation: "Department of Computer Science, Addis Ababa University"
 version: release-v2
+doi: 10.5281/zenodo.24677404
 license: MIT
 repository-code: "https://github.com/benasphy/td-vs-neuroevolution-checkers"
