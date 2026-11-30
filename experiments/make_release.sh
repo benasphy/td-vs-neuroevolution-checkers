@@ -27,11 +27,15 @@ git archive --format=tar.gz --prefix=checkers-$TAG/ -o $OUT/code-$TAG.tar.gz $TA
 tar -czf $OUT/main_runs.tar.gz -C runs main
 tar -czf $OUT/main_eval.tar.gz -C runs main_eval
 tar -czf $OUT/showcase.tar.gz -C runs showcase_select_d8.out showcase_select_1s.out
+tar -czf $OUT/revision.tar.gz -C runs robustness external_cake \
+    $(cd runs && ls -d exploratory/evo_skip_noanchor_s* exploratory/evo_skip_rplies_s*)
 
 cat > $OUT/README.md <<EOF
 # Release $TAG: TD-Leaf vs evolution for checkers evaluation functions
 
-Code commit: \`$COMMIT\` (tag \`$TAG\`). Preregistration: tag \`prereg-main-v1\`,
+Code commit: \`$COMMIT\` (tag \`$TAG\`).
+Run outputs made before 2026-11-29 record commit hashes from before the history
+rewrite; \`HISTORY_REWRITE.md\` in the code archive maps them. Preregistration: tag \`prereg-main-v1\`,
 \`PREREGISTRATION.md\` inside the code archive. License: MIT (see code archive).
 
 | File | Contents |
@@ -40,6 +44,7 @@ Code commit: \`$COMMIT\` (tag \`$TAG\`). Preregistration: tag \`prereg-main-v1\`
 | \`main_runs.tar.gz\` | \`main/<condition>_s<seed>/\` for 5 conditions x seeds 100-109: \`latest_champion.pkl.gz\` (the evaluated network), \`checkpoint.pkl.gz\` (resumable state), \`history.csv\`, \`probes.csv\` (dev-ballot training probes), plus \`<run>.log\` and \`campaign.out\` |
 | \`main_eval.tar.gz\` | \`main_eval/\`: \`manifest.json\` (champion SHA-256s, git state), \`games.jsonl\` (230,256 test-split games), \`endgame.jsonl\`, \`results.json\`, \`report.md\` |
 | \`showcase.tar.gz\` | Exploratory showcase selection (dev ballots): depth-8 and 1 s/move matches |
+| \`revision.tar.gz\` | Exploratory robustness checks (not preregistered): \`robustness/\` (dev cap, new opening set, population sample, ablation games, report), \`external_cake/\` (24,336 games vs Cake 1.22), \`exploratory/\` (10 ablation runs: no anchors, random opening plies) |
 
 ## Reproduce
 
