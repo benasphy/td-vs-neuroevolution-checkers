@@ -41,7 +41,8 @@ between learning algorithms in general.
 - Protocol: `PREREGISTRATION.md`, frozen at tag **`prereg-main-v1`**
   (commit `f31ed8c`, 2026-10-23 09:46:35 +03:00), 11 seconds before the first
   main run started.
-- Release used for the paper: tag **`release-v1`**.
+- Release used for the paper: tag **`release-v2`** (revised version, with the robustness
+  checks). `release-v1` is the first submitted version.
 - One documented deviation; see the paper's appendix "Timeline and deviations".
 - Commit hashes changed once, before publication, when personal notes files were
   removed from the history. Code, configurations and protocol files were not

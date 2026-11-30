@@ -5,6 +5,6 @@ authors:
   - family-names: Nure
     given-names: Biniam Daniel
     affiliation: "Department of Computer Science, Addis Ababa University"
-version: release-v1
+version: release-v2
 license: MIT
 repository-code: "https://github.com/benasphy/td-vs-neuroevolution-checkers"

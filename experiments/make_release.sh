@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Build the data/code release for the paper (upload to Zenodo by hand).
 #
-#   zsh experiments/make_release.sh [tag]      # default tag: release-v1
+#   zsh experiments/make_release.sh [tag]      # default tag: release-v2
 #
 # Writes runs/release/<tag>/ with:
 #   code-<tag>.tar.gz        git archive of the tagged commit (code, configs, prereg, paper)
@@ -16,7 +16,7 @@
 set -e
 setopt pipefail
 cd "${0:A:h}/.."
-TAG=${1:-release-v1}
+TAG=${1:-release-v2}
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || { echo "no tag $TAG"; exit 1; }
 [[ -z $(git status --porcelain --untracked-files=no) ]] || { echo "commit changes first"; exit 1; }
 OUT=runs/release/$TAG
