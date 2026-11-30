@@ -35,7 +35,6 @@ Earlier history: `STATUS.md`, `PLAN.md`.
 2. F: DONE 2026-11-29: pushed to github.com/benasphy/td-vs-neuroevolution-checkers (remote `public`,
    local `best` tracks public/main). History rewritten to drop personal notes; old history kept
    locally as branch `best-pre-rewrite` and tags `*-pre-rewrite`; mapping in HISTORY_REWRITE.md.
-   Prereg commit is now f31ed8c. LEFT: Zenodo (user links repo on zenodo.org, then a GitHub release
-   makes the DOI; data tarballs from experiments/make_release.sh uploaded by hand), then set
-   \zenododoi in paper/arxiv/main.tex.
+   Prereg commit is now f31ed8c. Zenodo DONE 2026-11-30: manual upload, record 24677405, concept DOI
+   10.5281/zenodo.24677404 (in paper, README, CITATION.cff). Tag release-v2 = revised code.
 3. G: human study section once 10 people have played (`experiments/human_summary.py`).
