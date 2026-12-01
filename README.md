@@ -5,7 +5,7 @@
 Code, frozen protocol and paper sources for
 
 > Biniam Daniel Nure. *Temporal-Difference Learning versus Neuroevolution for
-> Checkers Evaluation Functions: A Preregistered Comparison at Equal Game Budget.*
+> Checkers Evaluation Functions: A Pre-specified Comparison at Equal Game Budget.*
 > Department of Computer Science, Addis Ababa University, 2026.
 
 The study compares two ways of learning a checkers (American/English draughts)
@@ -29,16 +29,19 @@ evaluation ("expert") at equal depth, on 78 held-out three-move ballot openings
 
 TD-Leaf beat evolution with both networks. NEAT scored lower than
 fixed-topology evolution, and the hidden layer helped TD but not evolution. All
-four preregistered tests survived Holm correction. Exploratory checks requested
+four pre-specified tests survived Holm correction. Exploratory checks requested
 by reviewers give the same picture: a new opening set, a two-way bootstrap,
 other genomes from the final populations, games against the Cake 1.22 engine,
 and evolution without anchor games or with randomised openings. See the paper
 and `paper/ROBUSTNESS_REPORT.md`.
 
+The best network with a 6-piece endgame database also won all 31 counted games
+against 11 human players (exploratory; `paper/human_games.jsonl`).
+
 The comparison is between complete training configurations at one budget, not
 between learning algorithms in general.
 
-## Preregistration
+## Pre-specified protocol
 
 - Protocol: `PREREGISTRATION.md`, frozen at tag **`prereg-main-v1`**
   (commit `f31ed8c`, 2026-10-23 09:46:35 +03:00), 11 seconds before the first
@@ -76,7 +79,7 @@ python3 experiments/build_egdb.py --max-pieces 6     # 6-piece endgame database 
 
 zsh experiments/main_runs.sh                         # 50 training runs (about 190 laptop hours)
 python3 experiments/main_eval.py --split test        # final evaluation (230,256 games)
-python3 experiments/main_analysis.py runs/main_eval  # preregistered analysis
+python3 experiments/main_analysis.py runs/main_eval  # pre-specified analysis
 python3 paper/make_figures.py                        # figures
 ```
 

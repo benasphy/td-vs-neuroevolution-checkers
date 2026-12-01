@@ -37,4 +37,6 @@ Earlier history: `STATUS.md`, `PLAN.md`.
    locally as branch `best-pre-rewrite` and tags `*-pre-rewrite`; mapping in HISTORY_REWRITE.md.
    Prereg commit is now f31ed8c. Zenodo DONE 2026-11-30: manual upload, record 24677405, concept DOI
    10.5281/zenodo.24677404 (in paper, README, CITATION.cff). Tag release-v2 = revised code.
-3. G: human study section once 10 people have played (`experiments/human_summary.py`).
+3. G: DONE 2026-12-01: 11 players, 31 games, program won all; paper section + Table 11; anonymised
+   games in paper/human_games.jsonl. Title now "Pre-specified". Final PDF sent; arXiv steps in
+   paper/arxiv/SUBMISSION.md.

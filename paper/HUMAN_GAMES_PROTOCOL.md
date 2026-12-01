@@ -49,4 +49,9 @@ Summary: `python3 experiments/human_summary.py` (applies the rules above).
 
 ## Changes
 
-(none)
+- 2026-12-01: Two different people used the nickname "Benjamin" (confirmed by
+  the organiser). The second person's games (from 2026-12-01) count as a
+  separate player (`SAME_NICKNAME` in `experiments/human_summary.py`).
+- 2026-12-01: Collection ended once the minimum (10 players, 30 counted games)
+  was reached: 11 players, 31 games. This is earlier than the stop rule above
+  (40 games or 2026-12-20); the decision was about time, not results.

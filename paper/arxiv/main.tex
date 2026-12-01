@@ -33,7 +33,7 @@
 \newcommand{\sha}[1]{\texttt{#1}}
 
 \title{Temporal-Difference Learning versus Neuroevolution for Checkers
-Evaluation Functions: A Preregistered Comparison at Equal Game Budget}
+Evaluation Functions: A Pre-specified Comparison at Equal Game Budget}
 \author{Biniam Daniel Nure\\
 Department of Computer Science\\
 Addis Ababa University}
@@ -64,12 +64,14 @@ with the linear network (95\% CI 0.19--0.30) and $+0.35$ with the skip
 network (0.28--0.43). NEAT scored lower than fixed-topology evolution
 ($-0.11$). The hidden layer helped \TD{} but not evolution (interaction
 $+0.11$ on the score scale); this interaction keeps its sign but is not
-significant on the logit scale. All four preregistered tests survived Holm
+significant on the logit scale. All four pre-specified tests survived Holm
 correction. The best condition played even with the hand-crafted
-evaluation. Secondary analyses show that evolved evaluators score better
+evaluation, and in 31 exploratory games against 11 human players, including
+self-reported club, tournament and master players, the best network (with an
+endgame database) won every game. Secondary analyses show that evolved evaluators score better
 against it as search deepens, almost entirely through more draws, and that
 all learned evaluators make more 6-piece endgame errors than it does. The
-comparison is between complete training configurations at one budget, not
+comparison is between complete training setups at one budget, not
 between learning algorithms in general. Code, all 50 trained networks and
 all evaluation games are released.
 \end{abstract}
@@ -124,7 +126,7 @@ were frozen in a git commit before the main runs started
 
 Our contributions are:
 \begin{enumerate}
-  \item A preregistered, equal-budget comparison of \TD{} self-play,
+  \item A pre-specified, equal-budget comparison of \TD{} self-play,
         fixed-topology evolution and NEAT for checkers evaluation functions,
         with 10 seeds per condition (50 runs) and held-out test openings. It
         finds large effects in favour of \TD{}, a negative effect of topology
@@ -317,7 +319,7 @@ evolution.
 \begin{table}[t]
 \centering
 \caption{Learner settings (frozen in the configuration files and the
-preregistration).}
+protocol).}
 \label{tab:hyper}
 \small
 \begin{tabular}{ll}
@@ -432,7 +434,7 @@ draw $\tfrac12$, loss 0).
   \item \textbf{H3:} (TD-skip $-$ TD-linear) $-$ (EVO-skip $-$ EVO-linear)
         $>0$ (one-sided).
 \end{itemize}
-The preregistration fixed the directions of H1 and H3 in advance (\TD{}
+The protocol fixed the directions of H1 and H3 in advance (\TD{}
 was ahead in the pilots). H2 was left two-sided because the pilots did not
 show whether NEAT would overtake the fixed topologies with more generations.
 H2 compares NEAT with the skip network, the Blondie-style fixed
@@ -545,15 +547,15 @@ parameters.
 
 \paragraph{H3 (capacity $\times$ method).} Adding the hidden layer helped
 \TD{} ($+0.10$) but did nothing for evolution ($-0.01$). The difference,
-$+0.11$, is the preregistered interaction. Scores are bounded, and the
+$+0.11$, is the pre-specified interaction. Scores are bounded, and the
 evolution conditions sit near the floor, so an interaction on the score
 scale can change on another scale. As a robustness check (not
-preregistered) we repeated the H3 test on the logit of each run's score: the
+pre-specified) we repeated the H3 test on the logit of each run's score: the
 interaction keeps its sign ($+0.51$ logits, about $+88$ Elo) but is not
 significant ($t=1.66$, df $=23.1$, one-sided $p=0.055$). On the same scale
 H1a and H1b remain decisive ($p<0.0001$). The interaction computed from the
 round-robin ratings below is $+103$ Elo. H3 should therefore be read as
-supported on the preregistered score scale and suggestive on a logit
+supported on the pre-specified score scale and suggestive on a logit
 scale.
 
 \subsection{Learning curves}
@@ -725,7 +727,7 @@ All 50 runs       &           &     & 191.4 \\
 \subsection{Robustness checks (exploratory)}
 \label{sec:robust}
 
-The checks in this subsection were not preregistered. We specified them on
+The checks in this subsection were not pre-specified. We specified them on
 2026-11-25, after the main results were known, in response to reviewer
 questions. They reuse the 50 frozen champions and change one thing at a
 time. The analysis code is in the release
@@ -844,7 +846,7 @@ between evolution-skip and TD-skip.
 \section{Exploratory: a showcase agent}
 \label{sec:showcase}
 
-This section was preregistered as exploratory and is not part of the
+This section was pre-specified as exploratory and is not part of the
 confirmatory analysis. It asks how strong the best learned network is when
 combined with deeper search and an endgame database.
 
@@ -875,6 +877,55 @@ scored 0.519 (40 wins, 82 draws, 34 losses) against the expert, i.e.\ even.
 The network evaluates about 20--40\% fewer nodes per second than the
 expert; both reach depth 10--11 in one second. The agent is included in the
 release as a local web application for playing against it.
+
+\paragraph{Games against people.} The showcase agent (s102 with the 6-piece
+database) also played people in the web application. These games followed a
+separate protocol, written on 2026-11-19 after the main results and before
+the first counted game (\texttt{paper/HUMAN\_GAMES\_PROTOCOL.md}). Players
+chose Hard (1\,s per move) or Master (5\,s per move). Only study games count:
+take-backs off, and consent given in the application by a player aged 18 or
+older. Only each player's first two complete games per level count, so that
+no single player dominates. Players gave a nickname and a self-reported
+strength; the released games replace nicknames with codes. Between
+2026-11-23 and 2026-12-01, 11 players completed 31 counted games (19 at
+Hard, 12 at Master), and collection then ended, having reached the
+protocol's minimum of 10 players and 30 games. The program won all 31
+(Table~\ref{tab:human}); one ended by resignation, the rest by the rules.
+Games lasted 30--101 plies (median 46). Five study games were left
+unfinished and are not counted. By self-reported strength, the players were
+1 casual, 3 club, 4 strong club or tournament, and 3 master players. The
+program played White in 17 games and Black in 14. The sample is
+small and self-selected, and strengths are self-reported, so these games
+show that the agent was hard to beat for these players but do not give a
+rating; we do not estimate Elo. Eighteen informal games played before the
+protocol (take-backs allowed, no consent recorded) served as a pilot and
+are not reported.
+
+\begin{table}[t]
+\centering
+\caption{Games against people (exploratory). Counted study games of the
+showcase agent, by level and the players' self-reported strength. No game
+was drawn or lost by the program.}
+\label{tab:human}
+\begin{tabular}{llccc}
+\toprule
+Level & Self-reported strength & Players & Games & Program wins \\
+\midrule
+Hard (1\,s/move)   & casual                    & 1 & 2  & 2 \\
+                   & club                      & 3 & 6  & 6 \\
+                   & strong club / tournament  & 4 & 8  & 8 \\
+                   & master                    & 2 & 3  & 3 \\
+                   & \emph{all}                & 10 & 19 & 19 \\
+\midrule
+Master (5\,s/move) & club                      & 1 & 2  & 2 \\
+                   & strong club / tournament  & 2 & 4  & 4 \\
+                   & master                    & 3 & 6  & 6 \\
+                   & \emph{all}                & 6 & 12 & 12 \\
+\midrule
+Total              &                           & 11 & 31 & 31 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 % ===========================================================================
 \section{Discussion}
@@ -950,7 +1001,7 @@ test, for example training \TD{} at several depths.
         shallow, fixed depths and on the dev openings; ``even with the
         expert'' does not mean expert human strength.
   \item \textbf{Shared test openings.} All 50 champions play the same 78 test
-        ballots, so the preregistered intervals capture variation between
+        ballots, so the pre-specified intervals capture variation between
         training runs, not uncertainty about other opening sets. A new set
         of 100 openings and a two-way bootstrap (Section~\ref{sec:robust})
         give the same conclusions, but these checks are exploratory.
@@ -961,13 +1012,13 @@ test, for example training \TD{} at several depths.
         think it unlikely to reverse H1.
   \item \textbf{Champion choice.} Evolution's champion is the best-fitness
         genome of the last generation, chosen on 18 noisy games, while \TD{}
-        has a single network. This was preregistered. Sampling other genomes
+        has a single network. This was pre-specified. Sampling other genomes
         from the final populations (Section~\ref{sec:robust}) suggests the
         rule does not disadvantage evolution: the champion beat the median
         sampled genome in 29 of 30 runs.
   \item \textbf{Endgame values} follow the pure rules, without the 40-move
         and repetition draws.
-  \item \textbf{Preregistration.} The protocol was frozen in a git commit
+  \item \textbf{Pre-specification.} The protocol was frozen in a git commit
         and tag before the main runs (Appendix~\ref{app:timeline}), but the
         tag was not deposited with an independent registry before the
         results, so its date rests on the repository history. Before
@@ -987,7 +1038,9 @@ checkers evaluation functions than our evolution configurations. Topology
 evolution with NEAT made things worse, and the extra capacity of a hidden
 layer helped only \TD{}, a pattern that is clear on the score scale and
 weaker on the logit scale. The best learned evaluator plays even with our
-hand-crafted one at equal depth. All results come from a protocol frozen
+hand-crafted one at equal depth, and with an endgame database it won all 31
+of its games against 11 human players, though these games are too few to
+give a rating. All results come from a protocol frozen
 before the main runs, with one documented deviation that did not involve
 any main-run network (Appendix~\ref{app:timeline}).
 
@@ -995,7 +1048,7 @@ any main-run network (Appendix~\ref{app:timeline}).
 \section*{Code and data availability}
 \addcontentsline{toc}{section}{Code and data availability}
 
-The engine, experiment scripts, frozen configurations, preregistration
+The engine, experiment scripts, frozen configurations, protocol
 (tag \texttt{prereg-main-v1}, commit \sha{f31ed8c}) and paper sources are
 available at \url{\repourl} (tag \texttt{release-v2}).%
 \ifx\zenododoi\empty
@@ -1005,7 +1058,9 @@ available at \url{\repourl} (tag \texttt{release-v2}).%
 available at
 \href{https://doi.org/\zenododoi}{doi:\zenododoi}.%
 \fi
-{} The code is released under the MIT license.
+{} The 31 counted games against people, with nicknames replaced by codes,
+are in the repository (\texttt{paper/human\_games.jsonl}). The code is
+released under the MIT license.
 
 \section*{Acknowledgements}
 
@@ -1022,7 +1077,7 @@ We thank the volunteers who played against the program.
 
 All times are from the repository history (UTC$+3$).
 \begin{itemize}
-  \item \textbf{2026-10-22.} Expert evaluation written; preregistration
+  \item \textbf{2026-10-22.} Expert evaluation written; protocol
         drafted.
   \item \textbf{2026-10-23 09:46:35.} Design frozen and tagged
         \texttt{prereg-main-v1}, commit\newline
@@ -1035,6 +1090,9 @@ All times are from the repository history (UTC$+3$).
         final evaluation on the test ballots started.
   \item \textbf{2026-11-14 16:36.} Results and analysis report committed
         (\sha{60c44d4}).
+  \item \textbf{2026-11-19.} Protocol for games against people written
+        (exploratory). Counted games were played from 2026-11-23 to
+        2026-12-01.
 \end{itemize}
 
 \paragraph{Deviation 1: test-ballot games with throwaway networks

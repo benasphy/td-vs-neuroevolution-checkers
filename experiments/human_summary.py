@@ -20,11 +20,21 @@ ROOT = Path(__file__).resolve().parent.parent
 GAMES = ROOT / "runs" / "human_games"
 LEVELS = ("hard", "master")
 PER_PLAYER = 2
+# Two different people used the same nickname (confirmed by the organiser on
+# 2026-12-01). Games from the second person get their own key, by start time.
+SAME_NICKNAME = {"benjamin": ("2026-12-01", "benjamin-2")}
 
 
 def load(games_dir: Path) -> list[dict]:
     recs = [json.loads(p.read_text()) for p in sorted(games_dir.glob("*.json"))]
     return sorted(recs, key=lambda r: r["started"])
+
+
+def player_key(r: dict) -> str:
+    name = r["player"].strip().lower()
+    if name in SAME_NICKNAME and r["started"] >= SAME_NICKNAME[name][0]:
+        return SAME_NICKNAME[name][1]
+    return name or f"anon-{r['id']}"
 
 
 def select(recs: list[dict]):
@@ -36,7 +46,7 @@ def select(recs: list[dict]):
     taken = Counter()
     counted = []
     for r in done:
-        key = (r["player"].strip().lower() or f"anon-{r['id']}", r["level"])
+        key = (player_key(r), r["level"])
         if taken[key] < PER_PLAYER:
             taken[key] += 1
             counted.append(r)
@@ -66,7 +76,7 @@ def main(argv=None) -> int:
     p.add_argument("--anonymised", type=Path, help="write counted games as JSONL, P01.. ids")
     args = p.parse_args(argv)
     counted, unfinished, informal = select(load(args.games))
-    players = sorted({r["player"].strip().lower() or f"anon-{r['id']}" for r in counted})
+    players = sorted({player_key(r) for r in counted})
     print(f"Counted study games: {len(counted)} from {len(players)} players "
           f"(target >= 30 games, >= 10 players)")
     print(f"Unfinished study games: {len(unfinished)}; informal pre-protocol games: "
@@ -75,10 +85,12 @@ def main(argv=None) -> int:
         print(f"Median length: {statistics.median(len(r['moves']) for r in counted):.0f} plies\n")
         print(table(counted))
     if args.anonymised:
-        ids = {pl: f"P{i + 1:02d}" for i, pl in enumerate(players)}
+        # codes in order of each player's first counted game, not by nickname
+        order = list(dict.fromkeys(player_key(r) for r in counted))
+        ids = {pl: f"P{i + 1:02d}" for i, pl in enumerate(order)}
         with open(args.anonymised, "w") as f:
             for r in counted:
-                pl = r["player"].strip().lower() or f"anon-{r['id']}"
+                pl = player_key(r)
                 f.write(json.dumps({"player": ids[pl], "strength": r.get("strength") or None,
                                     "level": r["level"], "human_color": r["human_color"],
                                     "moves": r["moves"], "result": r["result"],
